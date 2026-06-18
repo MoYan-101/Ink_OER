@@ -1,0 +1,32 @@
+# Python/runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local virtual environments
+.venv/
+venv/
+env/
+
+# Generated model outputs and archived runs
+outputs/
+backups/
+Data_preprocessing/outputs/
+
+# Manuscript and generated documentation/results
+Methods/
+*.pdf
+*.docx
+final_training_dataset_and_features.md
+
+# Local/editor/OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local env secrets. The tracked runtime config is config/knn_tafel.env.
+.env
+.env.*
