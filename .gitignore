@@ -15,6 +15,9 @@ outputs/
 backups/
 Data_preprocessing/outputs/
 
+# Local source data variant not included in the public repository
+Data/Data_ink_0523.csv
+
 # Manuscript and generated documentation/results
 Methods/
 *.pdf
