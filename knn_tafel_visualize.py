@@ -19,11 +19,9 @@ from sklearn.manifold import MDS
 
 from knn_tafel_core import (
     ANCHORS,
-    BLOCK_WEIGHTS,
     GowerBlockDistance,
     HIGH_SLOPE_ASSIGNMENT_THRESHOLD,
     HIGH_SLOPE_THRESHOLD,
-    apply_feature_subset,
     build_effective_blocks,
     prepare_data,
     resolve_weight_profile,
@@ -925,9 +923,10 @@ def plot_solvent_feature_correlation(csv_dir: Path, figure_dir: Path) -> None:
         value = row.get("spearman_correlation", np.nan)
         matrix.loc[i, j] = value
         matrix.loc[j, i] = value
-    np.fill_diagonal(matrix.values, 1.0)
+    matrix_values = matrix.to_numpy(dtype=float, copy=True)
+    np.fill_diagonal(matrix_values, 1.0)
     fig, ax = plt.subplots(figsize=(7.0, 6.2))
-    im = ax.imshow(matrix.to_numpy(dtype=float), cmap="coolwarm", vmin=-1, vmax=1)
+    im = ax.imshow(matrix_values, cmap="coolwarm", vmin=-1, vmax=1)
     ax.set_xticks(np.arange(len(features)), [short_feature_name(f, 22) for f in features], rotation=60, ha="right")
     ax.set_yticks(np.arange(len(features)), [short_feature_name(f, 26) for f in features])
     ax.set_title("Solvent feature redundancy")
@@ -1964,7 +1963,14 @@ def create_curated_figures(run_dir: Path, csv_dir: Path, figure_dir: Path) -> No
         curated_path = ""
         if status in {"canonical_use", "supplementary"}:
             destination = curated_dir / figure_path.name
-            shutil.copy2(figure_path, destination)
+            try:
+                # The curated view normally lives on the same filesystem as the
+                # source figures. A hard link keeps both stable paths without
+                # storing a second copy of every PNG. Fall back for cross-device
+                # --outdir usage and filesystems that do not support hard links.
+                destination.hardlink_to(figure_path)
+            except OSError:
+                shutil.copy2(figure_path, destination)
             curated_path = str(destination)
         manifest_rows.append(
             {

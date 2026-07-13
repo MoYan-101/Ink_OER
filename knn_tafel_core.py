@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import product
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +34,16 @@ OVERPOTENTIAL_ALIASES = [
     "10 mA/cm2 Overpotential (mV)",
 ]
 ID_ALIASES = {
-    "paper_id": ["paper_id", "doi", "DOI", "paper_name", "Name", "source_year", "Year"],
+    "paper_id": [
+        "paper_id",
+        "publication_id",
+        "doi",
+        "DOI",
+        "paper_name",
+        "Name",
+        "source_year",
+        "Year",
+    ],
     "sample_id": ["sample_id", "sample_record", "Record ID", "record_id"],
 }
 NA_VALUES = ["", " ", "NA", "N/A", "na", "nan", "NaN", "None", "none", "-", "--"]

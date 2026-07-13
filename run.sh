@@ -160,55 +160,50 @@ echo "High_gt120 feature subsets: ${HIGH_GT120_FEATURE_SUBSETS}"
 echo "Config: ${CONFIG_FILE}"
 echo "Run visualization: ${RUN_VISUALIZATION}"
 
-HIGH_GT120_ARGS=()
-if [[ "${RUN_HIGH_GT120_OPTIMIZATION}" == "1" ]]; then
-  HIGH_GT120_ARGS+=(--run-high-gt120-optimization)
-fi
+TRAIN_COMMAND=(
+  "${PYTHON_BIN}" knn_tafel_train.py
+  --data "${DATA_PATH}"
+  --outdir "${OUTDIR}"
+  --optuna-trials "${OPTUNA_TRIALS}"
+  --fixed-feature-subset "${FIXED_FEATURE_SUBSET}"
+  --fixed-ensemble-members "${FIXED_ENSEMBLE_MEMBERS}"
+  --fixed-ensemble-member-weights "${FIXED_ENSEMBLE_MEMBER_WEIGHTS}"
+  --fixed-threshold-mode "${FIXED_THRESHOLD_MODE}"
+  --distance-tuning-trials "${DISTANCE_TUNING_TRIALS}"
+  --distance-tuning-feature-subset "${DISTANCE_TUNING_FEATURE_SUBSET}"
+  --distance-tuning-ensemble-members "${DISTANCE_TUNING_ENSEMBLE_MEMBERS}"
+  --distance-tuning-accuracy-improvement-min "${DISTANCE_TUNING_ACCURACY_IMPROVEMENT_MIN}"
+  --distance-tuning-macro-f1-drop-max "${DISTANCE_TUNING_MACRO_F1_DROP_MAX}"
+  --distance-tuning-balanced-accuracy-drop-max "${DISTANCE_TUNING_BALANCED_ACCURACY_DROP_MAX}"
+  --distance-tuning-high-recall-drop-max "${DISTANCE_TUNING_HIGH_RECALL_DROP_MAX}"
+  --outer-repeats "${OUTER_REPEATS}"
+  --outer-folds "${OUTER_FOLDS}"
+  --permutation-repeats "${PERMUTATION_REPEATS}"
+  --ale-top-n "${ALE_TOP_N}"
+  --ale-bins "${ALE_BINS}"
+  --neighbor-heatmap-max-queries "${NEIGHBOR_HEATMAP_MAX_QUERIES}"
+  --neighbor-explanation-k "${NEIGHBOR_EXPLANATION_K}"
+  --high-recall-min "${HIGH_RECALL_MIN}"
+  --confidence-thresholds "${CONFIDENCE_THRESHOLDS}"
+  --high-gt120-optuna-trials "${HIGH_GT120_OPTUNA_TRIALS}"
+  --high-gt120-recall-min "${HIGH_GT120_RECALL_MIN}"
+  --high-gt120-accuracy-drop-max "${HIGH_GT120_ACCURACY_DROP_MAX}"
+  --high-gt120-threshold-grid "${HIGH_GT120_THRESHOLD_GRID}"
+  --high-gt120-feature-subsets "${HIGH_GT120_FEATURE_SUBSETS}"
+  --random-seed "${RANDOM_SEED}"
+)
 
-FIXED_MAIN_ARGS=()
 if [[ "${USE_FIXED_MAIN_MODEL}" == "1" ]]; then
-  FIXED_MAIN_ARGS+=(--use-fixed-main-model)
+  TRAIN_COMMAND+=(--use-fixed-main-model)
 fi
-
-DISTANCE_TUNING_ARGS=()
 if [[ "${RUN_DISTANCE_TUNING}" == "1" ]]; then
-  DISTANCE_TUNING_ARGS+=(--distance-tuning-search)
+  TRAIN_COMMAND+=(--distance-tuning-search)
+fi
+if [[ "${RUN_HIGH_GT120_OPTIMIZATION}" == "1" ]]; then
+  TRAIN_COMMAND+=(--run-high-gt120-optimization)
 fi
 
-"${PYTHON_BIN}" knn_tafel_train.py \
-  --data "${DATA_PATH}" \
-  --outdir "${OUTDIR}" \
-  --optuna-trials "${OPTUNA_TRIALS}" \
-  --fixed-feature-subset "${FIXED_FEATURE_SUBSET}" \
-  --fixed-ensemble-members "${FIXED_ENSEMBLE_MEMBERS}" \
-  --fixed-ensemble-member-weights "${FIXED_ENSEMBLE_MEMBER_WEIGHTS}" \
-  --fixed-threshold-mode "${FIXED_THRESHOLD_MODE}" \
-  --distance-tuning-trials "${DISTANCE_TUNING_TRIALS}" \
-  --distance-tuning-feature-subset "${DISTANCE_TUNING_FEATURE_SUBSET}" \
-  --distance-tuning-ensemble-members "${DISTANCE_TUNING_ENSEMBLE_MEMBERS}" \
-  --distance-tuning-accuracy-improvement-min "${DISTANCE_TUNING_ACCURACY_IMPROVEMENT_MIN}" \
-  --distance-tuning-macro-f1-drop-max "${DISTANCE_TUNING_MACRO_F1_DROP_MAX}" \
-  --distance-tuning-balanced-accuracy-drop-max "${DISTANCE_TUNING_BALANCED_ACCURACY_DROP_MAX}" \
-  --distance-tuning-high-recall-drop-max "${DISTANCE_TUNING_HIGH_RECALL_DROP_MAX}" \
-  --outer-repeats "${OUTER_REPEATS}" \
-  --outer-folds "${OUTER_FOLDS}" \
-  --permutation-repeats "${PERMUTATION_REPEATS}" \
-  --ale-top-n "${ALE_TOP_N}" \
-  --ale-bins "${ALE_BINS}" \
-  --neighbor-heatmap-max-queries "${NEIGHBOR_HEATMAP_MAX_QUERIES}" \
-  --neighbor-explanation-k "${NEIGHBOR_EXPLANATION_K}" \
-  --high-recall-min "${HIGH_RECALL_MIN}" \
-  --confidence-thresholds "${CONFIDENCE_THRESHOLDS}" \
-  --high-gt120-optuna-trials "${HIGH_GT120_OPTUNA_TRIALS}" \
-  --high-gt120-recall-min "${HIGH_GT120_RECALL_MIN}" \
-  --high-gt120-accuracy-drop-max "${HIGH_GT120_ACCURACY_DROP_MAX}" \
-  --high-gt120-threshold-grid "${HIGH_GT120_THRESHOLD_GRID}" \
-  --high-gt120-feature-subsets "${HIGH_GT120_FEATURE_SUBSETS}" \
-  --random-seed "${RANDOM_SEED}" \
-  "${FIXED_MAIN_ARGS[@]}" \
-  "${DISTANCE_TUNING_ARGS[@]}" \
-  "${HIGH_GT120_ARGS[@]}" \
-  2>&1 | tee "${TRAIN_LOG}"
+"${TRAIN_COMMAND[@]}" 2>&1 | tee "${TRAIN_LOG}"
 
 RUN_DIR="$(awk -F': ' '/^Run directory:/ {print $2}' "${TRAIN_LOG}" | tail -n 1)"
 if [[ -z "${RUN_DIR}" || ! -d "${RUN_DIR}" ]]; then

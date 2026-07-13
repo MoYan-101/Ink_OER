@@ -25,7 +25,14 @@ INK_CSV_TARGET_COLUMNS = [
 
 METADATA_COLUMNS = ["Record ID", "Year", "DOI", "Name"]
 
-INK_CSV_METADATA_COLUMNS = ["sample_record", "doi", "paper_name", "source_year"]
+INK_CSV_METADATA_COLUMNS = [
+    "sample_record",
+    "publication_id",
+    "doi",
+    "paper_name",
+    "source_year",
+    "tafel_slope_source",
+]
 INK_CSV_BASELINE_DROP_COLUMNS = ["drying_process", "drying_temperature_C", "drying_time_min", "electrolyte"]
 NO_CONDUCTIVE_AGENT_LABEL = "No conductive agent"
 
