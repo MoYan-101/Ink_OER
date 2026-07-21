@@ -1,0 +1,80 @@
+{
+  "fixed_current_policy": {
+    "calculation": "complete-model bracket inversion then local latent-kinetic slope",
+    "exact_coordinate_mA_cm2": 2.0,
+    "no_extrapolation": true
+  },
+  "formal_approved_target_counts": {
+    "b_low_potential_mV_dec": 0,
+    "b_refit_at_2mA_mV_dec": 0,
+    "b_single_regime_mV_dec": 0
+  },
+  "formal_evaluation_blockers": [
+    "named_ppc_review_incomplete",
+    "one_or_more_retained_curves_not_ppc_approved",
+    "one_or_more_eligible_targets_lack_bound_ppc_approval"
+  ],
+  "formal_evaluation_ready": false,
+  "hard_checks": {
+    "alkaline_primary_target_count_matches_registered": true,
+    "all_eligible_targets_have_posterior_support": true,
+    "all_sampler_diagnostics_pass": true,
+    "evidence_ids_bound": true,
+    "functional_hashes_bound": true,
+    "low_target_count_matches_registered": true,
+    "one_row_per_record_target": true,
+    "primary_target_count_matches_registered": true,
+    "registry_has_291_rows": true,
+    "registry_has_97_curve_ids": true,
+    "registry_has_97_record_ids": true,
+    "single_target_count_matches_registered": true
+  },
+  "n_curves_in_registry": 97,
+  "n_evidence_curves": 97,
+  "n_fit_eligible_curves": 97,
+  "n_formal_nuts_ppc_approved": 0,
+  "n_named_ppc_review_complete": 0,
+  "n_records_in_registry": 97,
+  "n_sampler_diagnostics_pass": 97,
+  "only_remaining_formal_gate": "named_manual_PPC_review",
+  "posterior_draw_aggregate": {
+    "expected_rows": 711550,
+    "hard_checks": {
+      "curves_match_primary_target_count": true,
+      "eligible_curve_set_exact": true,
+      "no_draw_key_duplicates": true,
+      "records_match_primary_target_count": true,
+      "rows_match_supported_draw_count": true
+    },
+    "mapping_policy": "canonical curve_id-to-record_id binding",
+    "source_aggregate_sha256": "a41100605d9d600be4453a516beeec880c7f3a9019d1ec97a92d1d9f988c8169"
+  },
+  "posterior_supported_target_counts": {
+    "b_low_potential_mV_dec": 91,
+    "b_refit_at_2mA_mV_dec": 89,
+    "b_single_regime_mV_dec": 65
+  },
+  "primary_eligible_alkaline": 84,
+  "primary_eligible_all_scopes": 89,
+  "source_mode": "canonical_97",
+  "status": "complete_with_formal_bayesian_review_pending",
+  "target_eligible_counts": {
+    "b_low_potential_mV_dec": 91,
+    "b_refit_at_2mA_mV_dec": 89,
+    "b_single_regime_mV_dec": 65
+  },
+  "canonical_grain": "97 unique records / 97 unique curves",
+  "n_records": 97,
+  "n_curves": 97,
+  "electrolyte_counts": {
+    "alkaline": 90,
+    "acidic": 5,
+    "neutral": 2
+  },
+  "ir_status_counts": {
+    "reported_corrected": 38,
+    "reported_not_corrected": 18,
+    "not_reported_or_unverifiable": 41
+  },
+  "best_available_dielectric_estimated_count": 31
+}

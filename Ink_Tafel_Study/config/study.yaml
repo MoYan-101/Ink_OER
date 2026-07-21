@@ -1,0 +1,150 @@
+study:
+  name: ink_formulation_tafel
+  version: 4.0.0
+  frozen_on: 2026-07-19
+  estimand: >-
+    Incremental cross-publication/laboratory predictive information supplied by
+    ink formulation beyond catalyst, electrode, and measurement context.
+  causal_claim_allowed: false
+paths:
+  canonical_dataset: ../Data/canonical_97
+  ppc_review_registry: ../RESULTS/01_PPC_REVIEW/ppc_review.csv
+  output_root: outputs
+
+input_hashes:
+  enforce: true
+  tree_hash_algorithm: sha256-relative-path-size-content-v1
+  expected:
+    canonical_dataset: 6470e3c51f9c94fa72f29787c28834e96635c55a36bd33dd89b81e906f68b3ad
+    ppc_review_registry: 1a268a5340aed200a2499accb87fc3bbb539f46e883688d6d500c5cb7f7903c9
+curation:
+  source_mode: canonical_97
+  expected_records: 97
+  expected_curves: 97
+  expected_evidence_curves: 97
+  unknown_lab_policy: independent_publication_group
+  alkaline_electrolytes: [KOH, NaOH]
+
+targets:
+  response_transform: log10
+  primary: b_refit_at_2mA_mV_dec
+  fixed_current_mA_cm2: 2.0
+  minimum_draw_support_fraction: 0.80
+  inverse_grid_points: 2049
+  expected_primary_eligible: 89
+  expected_primary_alkaline_eligible: 84
+  expected_low_branch_eligible: 91
+  expected_single_regime_eligible: 65
+  no_extrapolation: true
+  sensitivity:
+    - b_low_potential_mV_dec
+    - b_single_regime_mV_dec
+  potential_dependent_branch_rule: low_potential_low_current
+  numeric_minimum_branch_forbidden: true
+  posterior_class_boundaries_mV_dec: [90.0, 122.0]
+  exact_target_regime_category_policy: >-
+    categorical-regime probability is audit-only and cannot block a supported
+    continuous exact-2 mA posterior functional target
+  require_named_ppc_review_for_bayesian_approved: true
+
+scope:
+  primary: alkaline
+  sensitivity: all_electrolytes
+  temporal_backtest_year_min: 2024
+  prospective_freeze_date: 2026-07-16
+
+validation:
+  group_column: cv_group_id
+  outer_folds: 5
+  outer_repeats: 10
+  inner_folds: 4
+  seeds: [42, 142, 242, 342, 442, 542, 642, 742, 842, 942]
+  group_bootstrap_repetitions: 2000
+  target_draw_repetitions: 100
+  primary_metric: mae_mV_dec
+  secondary_metrics:
+    - rmse_mV_dec
+    - median_ae_mV_dec
+    - spearman
+    - r2
+  model_selection_rule: one_standard_error_simplest
+
+models:
+  enabled:
+    - dummy_mean
+    - dummy_median
+    - bayesian_ridge
+    - gower_knn
+    - extra_trees
+  gower_knn:
+    k_grid: [3, 5, 7, 9, 11, 15, 21]
+    distance_epsilon: 1.0e-9
+    optimize_block_weights: false
+  extra_trees:
+    n_estimators: 300
+    max_depth_grid: [2, 3, 4]
+    min_samples_leaf_grid: [4, 6, 8]
+  optuna_trials: 30
+
+feature_panels:
+  enabled:
+    - dummy
+    - catalyst_only
+    - ink_only
+    - conditions_only
+    - context
+    - context_plus_ink_amounts
+    - context_plus_ink
+    - context_plus_ink_process
+    - context_plus_property_proxy_core
+    - context_plus_property_proxy_4p_source_backed
+    - context_plus_property_proxy_4p_estimated
+  primary_comparison:
+    reference: context
+    augmented: context_plus_ink
+  property_protocol_amendment:
+    date: 2026-07-18
+    timing: before_formal_outer_results
+    property_increment_reference: context_plus_ink_amounts
+    property_representation_reference: context_plus_ink
+    rationale: >-
+      Isolate the property-proxy increment from non-solvent ink amounts and use
+      the user-approved 97/97 best-available dielectric feature together with
+      its explicit 31-record estimation indicator.
+  property_proxy_replaces_solvent_composition: true
+  missingness_policy:
+    primary_drop_ratio_gt: 0.40
+    sensitivity_only_ratio_gt: 0.20
+    imputation_location: inside_inner_grouped_cv
+  best_available_dielectric_policy:
+    status: eligible_user_approved_with_estimate_indicator
+    complete_records: 97
+    estimated_records: 31
+    strict_values_retained_for_audit_and_sensitivity: true
+
+interpretation:
+  importance_panel: context_plus_property_proxy_4p_estimated
+  property_proxy_distance_block: joint
+  property_proxy_perturbation_partition: singleton_conditional
+  permutation_repeats: 3
+  required_scope: alkaline
+  required_targets:
+    - b_refit_at_2mA_mV_dec
+    - b_low_potential_mV_dec
+    - b_single_regime_mV_dec
+  required_model_families:
+    - bayesian_ridge
+    - gower_knn
+    - extra_trees
+  positive_split_fraction_minimum: 0.70
+  minimum_outer_splits_per_cell: 25
+  minimum_records_per_stratum: 5
+  minimum_strata: 2
+  outer_test_target_use: posthoc_metric_only
+  mechanistic_claim_allowed: false
+
+reporting:
+  figure_formats: [png, pdf]
+  figure_dpi: 300
+  mechanistic_stability_required: true
+  create_neighbor_cases_only_if_knn_wins: true

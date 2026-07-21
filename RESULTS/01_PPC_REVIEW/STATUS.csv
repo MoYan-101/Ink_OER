@@ -1,0 +1,2 @@
+dataset,expected_curve_ppc,generated_curve_ppc,sampler_pass_curve_ppc,named_ppc_approved,review_open,status
+canonical_97,97,97,97,0,True,awaiting_named_manual_review
