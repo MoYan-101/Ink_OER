@@ -24,7 +24,7 @@ def run_historical_temporal_backtest(
     targets: pd.DataFrame | str | Path,
     output_dir: str | Path,
     *,
-    target_name: str = "b_refit_at_2mA_mV_dec",
+    target_name: str = "b_bayesian_local_line_mV_dec",
     cutoff_year: int = 2024,
     panel_names: Sequence[str] = ("dummy", "context", "context_plus_ink"),
     model_names: Sequence[str] = ("dummy_mean", "dummy_median", "bayesian_ridge", "gower_knn", "extra_trees"),

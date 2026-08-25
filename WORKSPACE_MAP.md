@@ -1,16 +1,20 @@
-# Workspace map
+# Active artifact map
 
-```text
-Data/canonical_97/             one active 97-record dataset
-Tafel_refitting/               deterministic curve-QC/refitting code
-Ink_Tafel_Study/               grouped nested-CV modeling code
-Ink_Tafel_Study/outputs/current_97/
-                               current curate/refit state
-RESULTS/01_PPC_REVIEW/         97 materialized PPC images + review table
-RESULTS/02_TAFEL_CURVE_QC/     97 materialized deterministic QC images
-RESULTS/04_WORKBOOKS/          two retained review workbooks
-```
+This file is a compact path index. Scientific sequence and interpretation are
+defined in `WORKFLOW.md`.
 
-There are no active timestamped evidence trees or separate upstream/downstream
-record counts. Raw source workbooks are retained only in `Data/`; active code
-always binds them to the same canonical 97 record IDs.
+| Stage | Active path |
+|---|---|
+| Source formulation/experiment table | `Data/Data_0718.xlsx` |
+| Source digitized curves | `Data/Data for refitting/Tafel_fitting_0703.xlsx` |
+| Source-backed solvent properties | `Ink_Tafel_Study/config/property_*.csv` and `Ink_Tafel_Study/config/authoritative_property_measurements.csv` |
+| Processed 97-record data | `Data/canonical_97_ir_compensation_corrected_v2_20260724/` |
+| Integrated records/targets/groups | `Ink_Tafel_Study/outputs/current_97_ir_compensation_corrected_v2_20260724/` |
+| Bayesian target evidence | `Tafel_refitting/outputs/20260723_bayesian_local_line_formal_target_v2/` |
+| Human PPC and curve QC | `RESULTS/01_PPC_REVIEW/`, `RESULTS/02_TAFEL_CURVE_QC/` |
+| Target comparison | `RESULTS/03_TARGET_COMPARISON/` |
+| Probability engine and policy-v2 | `RESULTS/04_MODEL/PRESTO_policy_v2_complete/` |
+| Permutation reliance and ALE | `RESULTS/05_Feature_importance/` |
+| Technical report | `RESULTS/06_REPORT/report.html` |
+| Current manuscript | `../MS/Tafel/Tafel_manuscript_v3.2_20260813.docx` |
+| Analysis history | `Ink_Tafel_Study/docs/ANALYSIS_HISTORY.md` and `archive/` |

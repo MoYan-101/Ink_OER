@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.1.1"]
+exploratory-ml = ["catboost==1.2.10"]
 
 [project.scripts]
 ink-tafel-study = "ink_tafel_study.cli:main"

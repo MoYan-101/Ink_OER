@@ -1,5 +1,11 @@
 # Solvent-mixture property registry policy
 
+> Current-paper note (2026-08-15): the probability engine uses the
+> best-available solvent-property coordinate with source/estimate status
+> retained in the registry. Earlier release-gate language below documents the
+> development history of the property panel and does not override
+> `../../WORKFLOW.md` or the active configuration.
+
 The property panel is an alternative representation of solvent composition,
 not an additional panel layered on top of composition fractions.
 

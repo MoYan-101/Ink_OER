@@ -1,0 +1,1 @@
+condition_id,series_id,record_id,curve_id,replicate_id,pH_value,pH_origin,pH_measurement_method,pH_temperature_C,reactant_species,reactant_concentration_M,reactant_activity,activity_model,ionic_strength_M,condition_level,source_locator,verification_status,feature_role

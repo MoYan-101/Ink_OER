@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import json
 
-import numpy as np
 import pandas as pd
-import pytest
 
-from ink_tafel_study.cli import _require_formal_bayesian_approval
 from ink_tafel_study.config import load_config
 from ink_tafel_study.integrated_workflow import (
     PRIMARY_TARGET,
@@ -15,7 +12,7 @@ from ink_tafel_study.integrated_workflow import (
 )
 
 
-def test_data0718_contract_is_training_ready_except_named_ppc(tmp_path) -> None:
+def test_data0718_contract_tracks_registered_named_ppc_state(tmp_path) -> None:
     config = load_config()
     curated = build_integrated_curation(
         dataset_dir=config.resolve_path("canonical_dataset", must_exist=True),
@@ -30,18 +27,21 @@ def test_data0718_contract_is_training_ready_except_named_ppc(tmp_path) -> None:
     assert records["curve_id"].nunique() == 97
     assert "sr050" not in set(records["curve_id"])
     assert records["ir_correction_status"].value_counts().to_dict() == {
-        "not_reported_or_unverifiable": 41,
-        "reported_corrected": 38,
-        "reported_not_corrected": 18,
+        "not_corrected": 59,
+        "corrected": 38,
     }
+    record_28 = records.loc[records["record_id"].eq(28)].iloc[0]
+    assert record_28["ir_correction_status"] == "not_corrected"
+    assert record_28["ir_reporting_evidence_state"] == "unverifiable"
+    assert record_28["ir_status_raw"] == "无法核实（全文不可访问）"
     assert (
         records[
             "solvent_mixture_property_proxy_dielectric_constant_estimated_flag"
         ].sum()
         == 31
     )
-    assert curation_qa["pre_ppc_ml_ready"] is True
-    assert curation_qa["remaining_formal_training_gate"] == "named_manual_PPC_review"
+    assert curation_qa["target_binding_ready"] is True
+    assert curation_qa["formal_training_gate_source"] == "targets/target_qa.json"
 
     schema = pd.read_csv(curated["panel_schema"])
     assert not schema["status"].eq("missing").any()
@@ -57,7 +57,8 @@ def test_data0718_contract_is_training_ready_except_named_ppc(tmp_path) -> None:
         in selected
     )
 
-    outputs = build_integrated_targets(
+    assert PRIMARY_TARGET == "b_bayesian_local_line_mV_dec"
+    built = build_integrated_targets(
         dataset_dir=config.resolve_path("canonical_dataset", must_exist=True),
         records_path=curated["records"],
         ppc_review_path=config.resolve_path("ppc_review_registry", must_exist=True),
@@ -67,40 +68,11 @@ def test_data0718_contract_is_training_ready_except_named_ppc(tmp_path) -> None:
             "targets.expected_primary_alkaline_eligible"
         ),
     )
-    targets = pd.read_csv(outputs["target_registry"])
-    target_qa = json.loads(outputs["target_qa"].read_text())
-
-    assert len(targets) == 291
-    assert targets.groupby("target_name")["target_eligible"].sum().to_dict() == {
-        "b_low_potential_mV_dec": 91,
-        PRIMARY_TARGET: 89,
-        "b_single_regime_mV_dec": 65,
+    target_qa = json.loads(built["target_qa"].read_text())
+    assert target_qa["formal_evaluation_ready"] is True
+    assert target_qa["n_named_ppc_review_complete"] == 97
+    assert target_qa["n_formal_ppc_approved"] == 97
+    assert target_qa["only_remaining_formal_gate"] is None
+    assert target_qa["target_eligible_counts"] == {
+        "b_bayesian_local_line_mV_dec": 97,
     }
-    primary = targets.loc[targets["target_name"].eq(PRIMARY_TARGET)]
-    by_record = primary.set_index("record_id")
-    assert np.isclose(by_record.loc[42, "target_value_mV_dec"], 83.23748400372898)
-    assert np.isclose(by_record.loc[43, "target_value_mV_dec"], 40.56268520057031)
-    assert pd.isna(by_record.loc[50, "target_value_mV_dec"])
-    assert target_qa["primary_eligible_alkaline"] == 84
-    released = [2, 7, 22, 31, 37, 59]
-    assert by_record.loc[released, "target_eligible"].all()
-    assert by_record.loc[released, "posterior_target_supported"].all()
-    assert by_record.loc[released, "sample_candidate_gate_reason"].eq(
-        "exact_2mA_continuous_target_does_not_require_regime_category"
-    ).all()
-    assert bool(by_record.loc[80, "target_eligible"])
-    assert bool(by_record.loc[80, "posterior_target_supported"])
-    assert np.isclose(by_record.loc[80, "target_value_mV_dec"], 58.385200944780664)
-    assert target_qa["only_remaining_formal_gate"] == "named_manual_PPC_review"
-    assert target_qa["posterior_draw_aggregate"]["hard_checks"] == {
-        "curves_match_primary_target_count": True,
-        "eligible_curve_set_exact": True,
-        "no_draw_key_duplicates": True,
-        "records_match_primary_target_count": True,
-        "rows_match_supported_draw_count": True,
-    }
-    assert target_qa["posterior_draw_aggregate"]["expected_rows"] == 711550
-
-    with pytest.raises(RuntimeError, match=r"0/97 approved"):
-        _require_formal_bayesian_approval(tmp_path, smoke=False)
-    _require_formal_bayesian_approval(tmp_path, smoke=True)

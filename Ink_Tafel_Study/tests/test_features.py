@@ -96,6 +96,7 @@ def test_property_proxy_replaces_solvent_composition() -> None:
     assert "solvent_fraction_water" not in ink_amounts.columns
     assert "solvent_mixture_property_proxy_viscosity_mPa_s" not in ink_amounts.columns
     assert "solvent_fraction_water" in composition.columns
+    assert "solvent_fraction_methanol" in composition.columns
     assert "solvent_mixture_property_proxy_viscosity_mPa_s" not in composition.columns
     for properties in (core, source_backed, estimated):
         assert "solvent_mixture_property_proxy_viscosity_mPa_s" in properties.columns

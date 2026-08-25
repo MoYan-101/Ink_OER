@@ -129,7 +129,7 @@ def _ensure_functional_target_artifacts(
     python: Path,
     env: dict[str, str],
 ) -> int:
-    """Derive complete-model 2 mA targets for every isolated NetCDF."""
+    """Derive primary branch-slope and audit-only 2 mA sidecars."""
 
     bayes_dir = isolated_run / "bayes"
     if not bayes_dir.is_dir():
@@ -137,7 +137,8 @@ def _ensure_functional_target_artifacts(
     for diagnostics_path in sorted(bayes_dir.glob("*_diagnostics.json")):
         evidence_id = diagnostics_path.name.removesuffix("_diagnostics.json")
         functional_path = bayes_dir / f"{evidence_id}_functional_targets_2mA.csv.gz"
-        if functional_path.is_file():
+        slope_path = bayes_dir / f"{evidence_id}_posterior_slope_draws.csv.gz"
+        if functional_path.is_file() and slope_path.is_file():
             continue
         command = [
             str(python),
@@ -158,7 +159,7 @@ def _ensure_functional_target_artifacts(
                 "Posterior functional-target extraction failed for "
                 f"{diagnostics_path}: {result.stderr.strip()}"
             )
-    return len(list(bayes_dir.glob("*_functional_targets_2mA.csv.gz")))
+    return len(list(bayes_dir.glob("*_posterior_slope_draws.csv.gz")))
 
 
 def _verify_workflow_compatibility(source: Path, project: Path) -> dict[str, Any]:

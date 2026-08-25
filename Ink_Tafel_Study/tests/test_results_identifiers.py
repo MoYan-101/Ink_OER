@@ -40,10 +40,10 @@ def test_human_facing_results_use_canonical_record_and_curve_ids() -> None:
         assert expected_record.notna().all(), path
         assert actual_record.eq(expected_record).all(), path
 
-    ppc_dir = REPO_ROOT / "RESULTS/01_PPC_REVIEW/ready"
+    ppc_dir = REPO_ROOT / "RESULTS/01_PPC_REVIEW"
     qc_dir = REPO_ROOT / "RESULTS/02_TAFEL_CURVE_QC/images"
     expected_ppc = {
-        f"record_{record_id:03d}__curve_{curve_id}__posterior_predictive.png"
+        f"record_{record_id:03d}__curve_{curve_id}__bayesian_local_line_regional_ppc.png"
         for curve_id, record_id in mapping.items()
     }
     expected_qc = {
@@ -59,10 +59,10 @@ def test_human_facing_results_use_canonical_record_and_curve_ids() -> None:
     for row in selection.itertuples(index=False):
         filename = (
             f"record_{int(row.sample_record):03d}__curve_{row.curve_id}"
-            "__posterior_predictive.png"
+            "__bayesian_local_line_regional_ppc.png"
         )
         image_path = ppc_dir / filename
-        assert row.source_ppc_path == f"ready/{filename}"
-        assert row.published_relative_path == f"ready/{filename}"
-        assert _sha256(image_path) == row.ppc_plot_sha256
-
+        assert row.ppc_image == filename
+        assert image_path.is_file()
+        review = pd.read_csv(result_tables[1]).set_index("curve_id")
+        assert _sha256(image_path) == review.loc[row.curve_id, "ppc_sha256"]

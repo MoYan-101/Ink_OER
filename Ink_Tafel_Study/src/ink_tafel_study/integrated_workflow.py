@@ -22,7 +22,9 @@ from .features import is_target_like_column, panel_schema_frame
 from .provenance import sha256_file, write_json
 
 
-PRIMARY_TARGET = "b_refit_at_2mA_mV_dec"
+PRIMARY_TARGET = "b_bayesian_local_line_mV_dec"
+EXACT_FIXED_CURRENT_TARGET = "b_refit_at_2mA_mV_dec"
+SINGLE_REGIME_TARGET = "b_single_regime_mV_dec"
 BEST_DIELECTRIC_SOURCE = (
     "solvent_mixture_property_proxy_dielectric_constant__best_available"
 )
@@ -216,7 +218,21 @@ def build_integrated_curation(
         records["solvent_mixture_property_proxy_dielectric_constant_estimated_flag"],
         errors="coerce",
     )
-    ir_counts = records["ir_correction_status"].value_counts().to_dict()
+    ir_counts = {
+        str(key): int(value)
+        for key, value in records["ir_correction_status"].value_counts().to_dict().items()
+    }
+    expected_ir_counts = source_qa.get(
+        "ir_status_counts",
+        {
+            "not_reported_or_unverifiable": 41,
+            "reported_corrected": 38,
+            "reported_not_corrected": 18,
+        },
+    )
+    expected_ir_counts = {
+        str(key): int(value) for key, value in expected_ir_counts.items()
+    }
     curve_registry = records[["record_id", "curve_id"]].copy()
     hard_checks = {
         "records_are_1_to_97": records["record_id"].astype(int).tolist()
@@ -232,12 +248,7 @@ def build_integrated_curation(
         "row_qa_all_pass": bool(records["row_data_quality_pass"].map(_as_bool).all()),
         "best_dielectric_97_of_97": int(best.notna().sum()) == 97,
         "dielectric_estimate_flag_count_31": int(estimate_flag.sum()) == 31,
-        "ir_three_state_complete": ir_counts
-        == {
-            "not_reported_or_unverifiable": 41,
-            "reported_corrected": 38,
-            "reported_not_corrected": 18,
-        },
+        "ir_status_counts_match_canonical_qa": ir_counts == expected_ir_counts,
         "no_target_like_selected_predictors": not leaking,
         "connected_groups_available": records["cv_group_id"].nunique() >= 5,
     }
@@ -307,8 +318,8 @@ def build_integrated_curation(
             "Unknown labs remain publication-specific and unpooled; results are not "
             "definitive verified-lab-held-out validation."
         ),
-        "pre_ppc_ml_ready": True,
-        "remaining_formal_training_gate": "named_manual_PPC_review",
+        "target_binding_ready": True,
+        "formal_training_gate_source": "targets/target_qa.json",
         "missingness_policy": {
             "primary_drop_when_ratio_gt": 0.40,
             "sensitivity_only_when_ratio_gt": 0.20,
@@ -393,16 +404,281 @@ def _review_complete(row: pd.Series) -> bool:
     return bool(decision_present and reviewer and review_date)
 
 
+def _build_bayesian_local_line_targets_passthrough(
+    *,
+    dataset_dir: Path,
+    records: pd.DataFrame,
+    review: pd.DataFrame,
+    source_registry: pd.DataFrame,
+    source_audit: pd.DataFrame,
+    ppc_review_path: Path,
+    output_dir: Path,
+    expected_primary_eligible: int,
+    expected_primary_alkaline_eligible: int,
+) -> dict[str, Path]:
+    """Bind the calibrated Bayesian local-line target without target fallback."""
+
+    required_registry = {
+        "record_id",
+        "sample_record",
+        "curve_id",
+        "target_name",
+        "target_value_mV_dec",
+        "target_interval_low_mV_dec",
+        "target_interval_high_mV_dec",
+        "target_structurally_eligible",
+        "posterior_target_supported",
+        "posterior_evidence_id",
+        "slope_draws_sha256",
+    }
+    required_audit = {
+        "curve_id",
+        "evidence_id",
+        "slope_draws_sha256",
+        "ppc_plot_sha256",
+        "target_structurally_eligible",
+        "selection_uncertainty_propagated",
+        "calibration_pass",
+    }
+    required_review = {
+        "curve_id",
+        "evidence_id",
+        "slope_draws_sha256",
+        "ppc_sha256",
+        "ppc_approved",
+        "ppc_reviewer",
+        "ppc_review_date",
+    }
+    for label, frame, required in (
+        ("target registry", source_registry, required_registry),
+        ("Bayesian audit", source_audit, required_audit),
+        ("PPC review", review, required_review),
+    ):
+        missing = sorted(required - set(frame.columns))
+        if missing:
+            raise ValueError(f"Bayesian local-line {label} is missing columns: {missing}")
+    if (
+        len(source_registry) != 97
+        or len(source_audit) != 97
+        or len(review) != 97
+        or source_registry["curve_id"].duplicated().any()
+        or source_audit["curve_id"].duplicated().any()
+        or review["curve_id"].duplicated().any()
+    ):
+        raise ValueError("Bayesian local-line target, audit, and PPC review must each contain 97 unique curves")
+    if set(source_registry["target_name"].astype(str)) != {PRIMARY_TARGET}:
+        raise ValueError("Active target registry must contain only the Bayesian local-line primary target")
+
+    bound = source_audit.merge(
+        review,
+        on="curve_id",
+        how="inner",
+        validate="one_to_one",
+        suffixes=("_audit", "_review"),
+    )
+    binding_checks = {
+        "evidence_id": bound["evidence_id_audit"].eq(bound["evidence_id_review"]),
+        "slope_draws_sha256": bound["slope_draws_sha256_audit"].eq(
+            bound["slope_draws_sha256_review"]
+        ),
+        "ppc_sha256": bound["ppc_plot_sha256"].eq(
+            bound.get("ppc_sha256_review", bound.get("ppc_sha256"))
+        ),
+    }
+    for label, matches in binding_checks.items():
+        if not matches.all():
+            bad = bound.loc[~matches, "curve_id"].tolist()
+            raise ValueError(f"Bayesian local-line PPC {label} binding failed: {bad}")
+    bound["named_ppc_review_complete"] = bound.apply(_review_complete, axis=1)
+    bound["ppc_approved_bool"] = bound["ppc_approved"].map(_as_bool)
+    bound["formal_target_approved_bound"] = (
+        bound.get(
+            "target_structurally_eligible_audit",
+            bound.get("target_structurally_eligible"),
+        ).map(_as_bool)
+        & bound["named_ppc_review_complete"]
+        & bound["ppc_approved_bool"]
+    )
+    bound["ppc_status_bound"] = np.where(
+        bound["formal_target_approved_bound"],
+        "named_approved",
+        np.where(
+            bound["named_ppc_review_complete"],
+            "named_not_approved",
+            "pending_named_review",
+        ),
+    )
+
+    record_meta = records.set_index("curve_id")
+    registry = source_registry.copy()
+    if set(registry["curve_id"].astype(str)) != set(records["curve_id"].astype(str)):
+        raise ValueError("Bayesian local-line registry curve set differs from canonical records")
+    for column in ("record_id", "sample_record", "cv_group_id", "electrolyte_scope", "publication_id", "doi"):
+        source_column = "record_id" if column == "sample_record" else column
+        registry[column] = registry["curve_id"].map(record_meta[source_column])
+    registry["target_structurally_eligible"] = registry[
+        "target_structurally_eligible"
+    ].map(_as_bool)
+    registry["posterior_target_supported"] = registry[
+        "posterior_target_supported"
+    ].map(_as_bool)
+    registry["target_eligible"] = (
+        registry["target_structurally_eligible"]
+        & registry["posterior_target_supported"]
+        & pd.to_numeric(registry["target_value_mV_dec"], errors="coerce").notna()
+    )
+    formal_map = bound.set_index("curve_id")["formal_target_approved_bound"]
+    named_map = bound.set_index("curve_id")["named_ppc_review_complete"]
+    registry["formal_target_approved"] = registry["curve_id"].map(formal_map).map(_as_bool)
+    registry["ppc_status"] = np.where(
+        registry["formal_target_approved"],
+        "named_approved",
+        np.where(
+            ~registry["target_structurally_eligible"],
+            "not_applicable_structurally_unsupported",
+            np.where(
+                registry["curve_id"].map(named_map),
+                "named_not_approved",
+                "pending_named_review",
+            ),
+        ),
+    )
+    registry["target_role"] = "primary"
+    registry = registry.sort_values("record_id").reset_index(drop=True)
+
+    eligible_count = int(registry["target_eligible"].sum())
+    alkaline_count = int(
+        (registry["target_eligible"] & registry["electrolyte_scope"].eq("alkaline")).sum()
+    )
+    eligible_bound = bound.get(
+        "target_structurally_eligible_audit",
+        bound.get("target_structurally_eligible"),
+    ).map(_as_bool)
+    named_count = int((bound["named_ppc_review_complete"] & eligible_bound).sum())
+    approved_count = int(bound["formal_target_approved_bound"].sum())
+    hard_checks = {
+        "registry_has_97_rows": len(registry) == 97,
+        "one_active_target_only": set(registry["target_name"]) == {PRIMARY_TARGET},
+        "primary_target_count_matches_registered": eligible_count == expected_primary_eligible,
+        "alkaline_primary_count_matches_registered": alkaline_count
+        == expected_primary_alkaline_eligible,
+        "all_selection_uncertainty_propagated": bool(
+            source_audit["selection_uncertainty_propagated"].map(_as_bool).all()
+        ),
+        "all_calibration_bound": bool(source_audit["calibration_pass"].map(_as_bool).all()),
+        "binding_checks_pass": all(matches.all() for matches in binding_checks.values()),
+    }
+    if not all(hard_checks.values()):
+        raise ValueError(f"Bayesian local-line target hard checks failed: {hard_checks}")
+    formal_ready = bool(approved_count == eligible_count == expected_primary_eligible)
+    qa = {
+        "status": "formal_evaluation_ready" if formal_ready else "complete_with_formal_bayesian_review_pending",
+        "source_mode": "canonical_97_bayesian_local_line_target",
+        "primary_target": PRIMARY_TARGET,
+        "primary_eligible_all_scopes": eligible_count,
+        "primary_eligible_alkaline": alkaline_count,
+        "n_named_ppc_review_complete": named_count,
+        "n_formal_ppc_approved": approved_count,
+        "formal_evaluation_ready": formal_ready,
+        "formal_evaluation_blockers": [] if formal_ready else ["named_ppc_review_incomplete"],
+        "only_remaining_formal_gate": None if formal_ready else "named_manual_PPC_review",
+        "target_eligible_counts": {PRIMARY_TARGET: eligible_count},
+        "formal_approved_target_counts": {PRIMARY_TARGET: approved_count},
+        "primary_target_policy": {
+            "common_estimand": "robust Bayesian local-linear apparent slope",
+            "eta_min_V": 0.15,
+            "window_rule": "strict observed progression; quantization-aware PAVA fallback only if unsupported",
+            "window_uncertainty": "posterior mixture over interval-perturbed selections",
+            "fallback": "same Bayesian local-line estimand on equal-weight unperturbed PAVA quantization blocks",
+        },
+        "ppc_review_source": {
+            "path": str(Path(ppc_review_path).resolve()),
+            "sha256": sha256_file(Path(ppc_review_path)),
+        },
+        "hard_checks": hard_checks,
+    }
+    paths = {
+        "target_registry": output_dir / "target_registry.csv",
+        "targets_wide": output_dir / "targets_wide.csv",
+        "target_qa": output_dir / "target_qa.json",
+        "ppc_binding_audit": output_dir / "ppc_binding_audit.csv",
+        "bayesian_audit": output_dir / "bayesian_audit.csv",
+        "bayesian_pending_queue": output_dir / "bayesian_pending_queue.csv",
+        "posterior_functional_draws": output_dir / "posterior_functional_draws_at_2mA.csv.gz",
+        "posterior_slope_draws": output_dir / "posterior_slope_draws.csv.gz",
+    }
+    registry.to_csv(paths["target_registry"], index=False)
+    wide = registry.pivot(
+        index="record_id", columns="target_name", values="target_value_mV_dec"
+    ).reset_index().merge(
+        records[["record_id", "sample_record", "cv_group_id", "electrolyte_scope", "curve_id"]],
+        on="record_id",
+        how="left",
+        validate="one_to_one",
+    )
+    wide.to_csv(paths["targets_wide"], index=False)
+    bound.to_csv(paths["ppc_binding_audit"], index=False)
+    remapped_audit = source_audit.copy()
+    remapped_audit["named_ppc_review_complete"] = remapped_audit["curve_id"].map(
+        named_map
+    ).map(_as_bool)
+    remapped_audit["formal_target_approved"] = remapped_audit["curve_id"].map(
+        formal_map
+    ).map(_as_bool)
+    remapped_audit["ppc_status"] = np.where(
+        remapped_audit["formal_target_approved"],
+        "named_approved",
+        np.where(
+            remapped_audit["named_ppc_review_complete"],
+            "named_not_approved",
+            "pending_named_review",
+        ),
+    )
+    remapped_audit["next_action"] = np.where(
+        ~remapped_audit["target_structurally_eligible"].map(_as_bool),
+        "retain_record_with_missing_target_no_fallback",
+        np.where(
+            remapped_audit["formal_target_approved"],
+            "none_formal_evidence_ready",
+            "perform_ppc_review",
+        ),
+    )
+    remapped_audit.to_csv(paths["bayesian_audit"], index=False)
+    remapped_audit.loc[~remapped_audit["formal_target_approved"]].to_csv(
+        paths["bayesian_pending_queue"], index=False
+    )
+    source_draws_path = dataset_dir / "posterior_slope_draws.csv.gz"
+    draws = pd.read_csv(source_draws_path, low_memory=False)
+    draw_checks = {
+        "rows_match_eligible_times_8000": len(draws)
+        == expected_primary_eligible * 8000,
+        "curves_match_eligible": draws["curve_id"].nunique()
+        == expected_primary_eligible,
+        "one_target_only": set(draws["target_name"].astype(str)) == {PRIMARY_TARGET},
+        "no_draw_duplicates": not draws.duplicated(["curve_id", "posterior_draw_index"]).any(),
+    }
+    if not all(draw_checks.values()):
+        raise ValueError(f"Bayesian local-line posterior draw checks failed: {draw_checks}")
+    draws.to_csv(paths["posterior_slope_draws"], index=False, compression="gzip")
+    qa["posterior_slope_draw_aggregate"] = {
+        "source_aggregate_path": str(source_draws_path.resolve()),
+        "source_aggregate_sha256": sha256_file(source_draws_path),
+        "hard_checks": draw_checks,
+    }
+    write_json(paths["target_qa"], qa)
+    return paths
+
+
 def build_integrated_targets(
     *,
     dataset_dir: Path,
     records_path: Path,
     ppc_review_path: Path,
     output_dir: Path,
-    expected_primary_eligible: int = 89,
-    expected_primary_alkaline_eligible: int = 84,
-    expected_low_branch_eligible: int = 91,
-    expected_single_regime_eligible: int = 65,
+    expected_primary_eligible: int = 97,
+    expected_primary_alkaline_eligible: int = 90,
+    expected_low_branch_eligible: int = 97,
+    expected_single_regime_eligible: int = 72,
 ) -> dict[str, Path]:
     """Rebuild all registered Tafel targets on the canonical 97-record grain."""
 
@@ -411,36 +687,65 @@ def build_integrated_targets(
     output_dir.mkdir(parents=True, exist_ok=True)
     validate_canonical_dataset(dataset_dir)
     records = pd.read_csv(records_path)
-    primary_targets = pd.read_csv(dataset_dir / "bayesian_targets.csv")
     review = pd.read_csv(ppc_review_path)
     source_registry = pd.read_csv(dataset_dir / "target_registry.csv")
     source_audit = pd.read_csv(dataset_dir / "bayesian_audit.csv")
     if len(records) != 97 or records["record_id"].nunique() != 97:
         raise ValueError("Target build requires the corrected 97-record registry")
-    if len(primary_targets) != 97 or primary_targets["curve_id"].nunique() != 97:
-        raise ValueError("Canonical target summary must contain 97 unique curves")
     if len(source_audit) != 97 or source_audit["curve_id"].nunique() != 97:
         raise ValueError("Canonical Bayesian evidence audit must contain 97 curves")
     if review["curve_id"].duplicated().any():
         raise ValueError("PPC review must be unique by curve_id")
+    if set(source_registry["target_name"].astype(str)) == {PRIMARY_TARGET}:
+        return _build_bayesian_local_line_targets_passthrough(
+            dataset_dir=dataset_dir,
+            records=records,
+            review=review,
+            source_registry=source_registry,
+            source_audit=source_audit,
+            ppc_review_path=ppc_review_path,
+            output_dir=output_dir,
+            expected_primary_eligible=expected_primary_eligible,
+            expected_primary_alkaline_eligible=expected_primary_alkaline_eligible,
+        )
 
-    bound = primary_targets.merge(
+    required_slope_evidence = {
+        "curve_id",
+        "selected_model",
+        "evidence_id",
+        "sampler_diagnostics_pass",
+        "posterior_slope_variable",
+        "posterior_slope_median_mV_dec",
+        "posterior_slope_draw_hdi_low_mV_dec",
+        "posterior_slope_draw_hdi_high_mV_dec",
+        "slope_draws_artifact_valid",
+        "slope_draws_sha256",
+    }
+    missing_slope_evidence = sorted(required_slope_evidence - set(source_audit))
+    if missing_slope_evidence:
+        raise ValueError(
+            "Canonical dataset predates the Bayesian low-potential primary-target "
+            "policy and must be rebuilt; missing Bayesian audit columns: "
+            f"{missing_slope_evidence}"
+        )
+
+    bound = source_audit.merge(
         review,
         on="curve_id",
         how="left",
         validate="one_to_one",
-        suffixes=("_target", "_review"),
+        suffixes=("_audit", "_review"),
     )
     if len(bound) != 97 or bound["evidence_id_review"].isna().any():
         raise ValueError("Every retained curve must bind to one PPC review row")
-    evidence_match = bound["evidence_id_target"].eq(bound["evidence_id_review"])
-    hash_match = bound["functional_draws_sha256_target"].eq(
-        bound["functional_draws_sha256_review"]
+    evidence_match = bound["evidence_id_audit"].eq(bound["evidence_id_review"])
+    hash_match = bound["slope_draws_sha256_audit"].eq(
+        bound["slope_draws_sha256_review"]
     )
     if not evidence_match.all() or not hash_match.all():
         bad = bound.loc[~(evidence_match & hash_match), "curve_id"].tolist()
         raise ValueError(f"PPC evidence binding failed for curves: {bad}")
-    model_match = bound["selected_model_target"].eq(bound["selected_model_review"])
+    model_match = bound["selected_model_audit"].eq(bound["selected_model_review"])
     if not model_match.all():
         bad = bound.loc[~model_match, "curve_id"].tolist()
         raise ValueError(f"PPC selected-model binding failed for curves: {bad}")
@@ -464,9 +769,9 @@ def build_integrated_targets(
     ].copy()
     registry = registry.merge(retained, on="curve_id", how="inner", validate="many_to_one")
     expected_targets = {
+        EXACT_FIXED_CURRENT_TARGET,
         PRIMARY_TARGET,
-        "b_low_potential_mV_dec",
-        "b_single_regime_mV_dec",
+        SINGLE_REGIME_TARGET,
     }
     if (
         len(registry) != 291
@@ -487,111 +792,159 @@ def build_integrated_targets(
         record_meta["ir_correction_status"]
     )
     registry["selected_model"] = registry["curve_id"].map(
-        curve_binding["selected_model_target"]
+        audit_binding["selected_model"]
     )
     registry["posterior_evidence_id"] = registry["curve_id"].map(
-        curve_binding["evidence_id_target"]
+        audit_binding["evidence_id"]
+    )
+    registry["slope_draws_sha256"] = registry["curve_id"].map(
+        audit_binding["slope_draws_sha256"]
     )
     registry["functional_draws_sha256"] = registry["curve_id"].map(
-        curve_binding["functional_draws_sha256_target"]
+        audit_binding.get("functional_draws_sha256", pd.Series(dtype=object))
     )
     registry["fit_status"] = "production_sampler_pass"
     registry["fit_eligible"] = True
     registry["n_curves"] = 1
     registry["curve_ids"] = registry["curve_id"]
 
+    exact_mask = registry["target_name"].eq(EXACT_FIXED_CURRENT_TARGET)
+    registry.loc[exact_mask, "target_role"] = "diagnostic"
+    exact_curves = registry.loc[exact_mask, "curve_id"]
+    exact_valid = (
+        exact_curves.map(audit_binding["functional_target_supported"]).map(_as_bool)
+        & exact_curves.map(audit_binding["functional_target_artifact_valid"]).map(
+            _as_bool
+        )
+        & exact_curves.map(audit_binding["sampler_diagnostics_pass"]).map(_as_bool)
+    )
+    registry.loc[exact_mask, "target_value_mV_dec"] = exact_curves.map(
+        audit_binding["functional_target_median_mV_dec"]
+    ).where(exact_valid).to_numpy()
+    registry.loc[exact_mask, "target_interval_low_mV_dec"] = exact_curves.map(
+        audit_binding["functional_target_hdi_low_mV_dec"]
+    ).where(exact_valid).to_numpy()
+    registry.loc[exact_mask, "target_interval_high_mV_dec"] = exact_curves.map(
+        audit_binding["functional_target_hdi_high_mV_dec"]
+    ).where(exact_valid).to_numpy()
+    registry.loc[exact_mask, "target_structurally_eligible"] = exact_valid.to_numpy()
+    registry.loc[exact_mask, "target_eligible"] = exact_valid.to_numpy()
+    registry.loc[exact_mask, "posterior_target_supported"] = exact_valid.to_numpy()
+    registry.loc[exact_mask, "observed_support"] = exact_valid.to_numpy()
+    registry.loc[exact_mask, "extrapolated"] = False
+    registry.loc[exact_mask, "exclusion_reason"] = np.where(
+        exact_valid, "diagnostic_supported", "diagnostic_exact_2mA_unsupported"
+    )
+    registry.loc[exact_mask, "target_uncertainty_source"] = (
+        "chain_draw_synchronous_functional_hdi_diagnostic_only"
+    )
+    registry.loc[exact_mask, "target_current_density_mA_cm2"] = 2.0
+    registry.loc[exact_mask, "calculation_method"] = (
+        "diagnostic_complete_model_inversion_local_kinetic_slope"
+    )
+    registry.loc[exact_mask, "formal_target_approved"] = False
+
     primary_mask = registry["target_name"].eq(PRIMARY_TARGET)
-    registry.loc[primary_mask, "target_value_mV_dec"] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["functional_target_median_mV_dec"])
-    registry.loc[primary_mask, "target_interval_low_mV_dec"] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["functional_target_hdi_low_mV_dec"])
-    registry.loc[primary_mask, "target_interval_high_mV_dec"] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["functional_target_hdi_high_mV_dec"])
-    primary_curve_ids = registry.loc[primary_mask, "curve_id"]
-    legacy_primary_eligible = primary_curve_ids.map(
-        curve_binding["bayesian_primary_provisional_eligible"]
-    ).map(_as_bool)
-    primary_functional_supported = primary_curve_ids.map(
-        curve_binding["functional_target_supported"]
-    ).map(_as_bool)
-    categorical_only_release = (
-        ~legacy_primary_eligible
-        & primary_functional_supported
-        & primary_curve_ids.map(curve_binding["bayesian_primary_eligibility_reason"])
-        .eq("ambiguous_or_unreliable_single_regime")
+    primary_curves = registry.loc[primary_mask, "curve_id"]
+    primary_values = primary_curves.map(audit_binding["posterior_slope_median_mV_dec"])
+    primary_low = primary_curves.map(
+        audit_binding["posterior_slope_draw_hdi_low_mV_dec"]
     )
-    primary_structural = legacy_primary_eligible | categorical_only_release
-    registry.loc[primary_mask, "target_structurally_eligible"] = primary_structural.to_numpy()
-    registry.loc[primary_mask, "target_eligible"] = primary_structural.to_numpy()
-    registry.loc[primary_mask, "exclusion_reason"] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["bayesian_primary_eligibility_reason"])
-    released_primary_mask = primary_mask.copy()
-    released_primary_mask.loc[primary_mask] = categorical_only_release.to_numpy()
-    registry.loc[released_primary_mask, "exclusion_reason"] = (
-        "eligible_exact_2mA_continuous_target_regime_category_audit_only"
+    primary_high = primary_curves.map(
+        audit_binding["posterior_slope_draw_hdi_high_mV_dec"]
     )
-    registry.loc[primary_mask, "sample_candidate_gate_passed"] = (
-        primary_structural.to_numpy()
+    primary_variable = primary_curves.map(audit_binding["posterior_slope_variable"])
+    primary_valid = (
+        primary_curves.map(audit_binding["slope_draws_artifact_valid"]).map(_as_bool)
+        & primary_curves.map(audit_binding["sampler_diagnostics_pass"]).map(_as_bool)
+        & primary_variable.isin({"slope_mV_dec", "slope_low_mV_dec"})
+        & pd.to_numeric(primary_values, errors="coerce").notna()
+        & pd.to_numeric(primary_low, errors="coerce").notna()
+        & pd.to_numeric(primary_high, errors="coerce").notna()
     )
-    registry.loc[released_primary_mask, "sample_candidate_gate_reason"] = (
-        "exact_2mA_continuous_target_does_not_require_regime_category"
+    registry.loc[primary_mask, "target_role"] = "primary"
+    registry.loc[primary_mask, "target_value_mV_dec"] = primary_values.to_numpy()
+    registry.loc[primary_mask, "target_interval_low_mV_dec"] = primary_low.to_numpy()
+    registry.loc[primary_mask, "target_interval_high_mV_dec"] = primary_high.to_numpy()
+    registry.loc[primary_mask, "target_structurally_eligible"] = primary_valid.to_numpy()
+    registry.loc[primary_mask, "target_eligible"] = primary_valid.to_numpy()
+    registry.loc[primary_mask, "posterior_target_supported"] = primary_valid.to_numpy()
+    registry.loc[primary_mask, "exclusion_reason"] = np.where(
+        primary_valid, "eligible", "missing_or_invalid_posterior_branch_slope"
+    )
+    registry.loc[primary_mask, "sample_candidate_gate_passed"] = primary_valid.to_numpy()
+    registry.loc[primary_mask, "sample_candidate_gate_reason"] = np.where(
+        primary_valid,
+        "selected_model_has_posterior_low_potential_slope",
+        "selected_model_lacks_valid_posterior_low_potential_slope",
     )
     registry.loc[primary_mask, "target_uncertainty_source"] = (
-        "chain_draw_synchronous_functional_hdi"
+        "chain_draw_synchronous_selected_model_slope_hdi"
     )
-    registry.loc[primary_mask, "target_current_density_mA_cm2"] = 2.0
-    registry.loc[primary_mask, "observed_support"] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["functional_target_supported"]).map(_as_bool)
+    registry.loc[primary_mask, "target_current_density_mA_cm2"] = np.nan
+    registry.loc[primary_mask, "observed_support"] = True
     registry.loc[primary_mask, "extrapolated"] = False
     registry.loc[primary_mask, "calculation_method"] = (
-        "complete_model_bracket_inversion_local_kinetic_slope"
+        "selected_model_posterior_slope_single_or_low_potential_branch"
     )
-    registry.loc[
-        primary_mask & registry["target_eligible"].map(_as_bool),
-        "posterior_target_gap_reason",
-    ] = "complete"
+    registry.loc[primary_mask, "cohort"] = np.where(
+        primary_variable.eq("slope_low_mV_dec"),
+        "selected_two_regime_low_potential_branch",
+        "selected_single_regime",
+    )
+    registry.loc[primary_mask, "branch_rule"] = np.where(
+        primary_variable.eq("slope_low_mV_dec"),
+        "model_coordinate_low_potential_branch",
+        "single_constant_slope",
+    )
+    registry.loc[primary_mask, "posterior_target_gap_reason"] = np.where(
+        primary_valid, "complete", "invalid_posterior_slope_artifact"
+    )
 
-    split_curves = {"sr042_v1", "sr042_v2"}
-    split_sensitivity = registry["curve_id"].isin(split_curves) & registry[
-        "target_name"
-    ].isin({"b_low_potential_mV_dec", "b_single_regime_mV_dec"})
-    registry.loc[split_sensitivity, "target_value_mV_dec"] = registry.loc[
-        split_sensitivity, "curve_id"
-    ].map(audit_binding["posterior_slope_mean_mV_dec"])
-    registry.loc[split_sensitivity, "target_interval_low_mV_dec"] = registry.loc[
-        split_sensitivity, "curve_id"
-    ].map(audit_binding["posterior_slope_interval_low_mV_dec"])
-    registry.loc[split_sensitivity, "target_interval_high_mV_dec"] = registry.loc[
-        split_sensitivity, "curve_id"
-    ].map(audit_binding["posterior_slope_interval_high_mV_dec"])
-    registry.loc[split_sensitivity, "target_structurally_eligible"] = True
-    registry.loc[split_sensitivity, "target_eligible"] = True
-    registry.loc[split_sensitivity, "exclusion_reason"] = "eligible"
-    registry.loc[split_sensitivity, "sample_candidate_gate_passed"] = True
-    registry.loc[split_sensitivity, "sample_candidate_gate_reason"] = (
-        "eligible_single_curve_in_canonical_dataset"
+    single_mask = registry["target_name"].eq(SINGLE_REGIME_TARGET)
+    single_curves = registry.loc[single_mask, "curve_id"]
+    single_variable = single_curves.map(audit_binding["posterior_slope_variable"])
+    single_valid = (
+        single_curves.map(audit_binding["slope_draws_artifact_valid"]).map(_as_bool)
+        & single_curves.map(audit_binding["sampler_diagnostics_pass"]).map(_as_bool)
+        & single_variable.eq("slope_mV_dec")
     )
-    registry.loc[split_sensitivity, "posterior_target_supported"] = True
-    registry.loc[split_sensitivity, "cohort"] = "reliable_single_curve"
-    registry.loc[split_sensitivity, "n_curves"] = 1
-    registry.loc[split_sensitivity, "curve_ids"] = registry.loc[
-        split_sensitivity, "curve_id"
-    ]
+    registry.loc[single_mask, "target_role"] = "sensitivity_a"
+    registry.loc[single_mask, "target_value_mV_dec"] = single_curves.map(
+        audit_binding["posterior_slope_median_mV_dec"]
+    ).where(single_valid).to_numpy()
+    registry.loc[single_mask, "target_interval_low_mV_dec"] = single_curves.map(
+        audit_binding["posterior_slope_draw_hdi_low_mV_dec"]
+    ).where(single_valid).to_numpy()
+    registry.loc[single_mask, "target_interval_high_mV_dec"] = single_curves.map(
+        audit_binding["posterior_slope_draw_hdi_high_mV_dec"]
+    ).where(single_valid).to_numpy()
+    registry.loc[single_mask, "target_structurally_eligible"] = single_valid.to_numpy()
+    registry.loc[single_mask, "target_eligible"] = single_valid.to_numpy()
+    registry.loc[single_mask, "posterior_target_supported"] = single_valid.to_numpy()
+    registry.loc[single_mask, "exclusion_reason"] = np.where(
+        single_valid, "eligible", "selected_model_is_two_regime"
+    )
+    registry.loc[single_mask, "sample_candidate_gate_passed"] = single_valid.to_numpy()
+    registry.loc[single_mask, "sample_candidate_gate_reason"] = np.where(
+        single_valid, "selected_single_regime_model", "selected_two_regime_model"
+    )
+    registry.loc[single_mask, "target_uncertainty_source"] = (
+        "chain_draw_synchronous_selected_model_slope_hdi"
+    )
+    registry.loc[single_mask, "target_current_density_mA_cm2"] = np.nan
+    registry.loc[single_mask, "observed_support"] = single_valid.to_numpy()
+    registry.loc[single_mask, "extrapolated"] = False
+    registry.loc[single_mask, "calculation_method"] = "selected_single_regime_posterior_slope"
+    registry.loc[single_mask, "cohort"] = "selected_single_regime"
 
     registry["target_structurally_eligible"] = registry[
         "target_structurally_eligible"
     ].map(_as_bool)
     registry["target_eligible"] = registry["target_eligible"].map(_as_bool)
-    posterior_supported = registry["posterior_target_supported"].map(_as_bool)
-    posterior_supported.loc[primary_mask] = registry.loc[
-        primary_mask, "curve_id"
-    ].map(curve_binding["functional_target_supported"]).map(_as_bool)
-    registry["posterior_target_supported"] = posterior_supported
+    registry["posterior_target_supported"] = registry[
+        "posterior_target_supported"
+    ].map(_as_bool)
     registry["bayesian_status"] = "production_sampler_pass"
     curve_formal = registry["curve_id"].map(
         curve_binding["formal_nuts_ppc_approved_bound"]
@@ -604,7 +957,10 @@ def build_integrated_targets(
         "named_approved",
         np.where(curve_named, "named_not_approved", "pending_named_review"),
     )
-    registry["formal_target_approved"] = registry["target_eligible"] & curve_formal
+    ml_target_mask = registry["target_name"].isin({PRIMARY_TARGET, SINGLE_REGIME_TARGET})
+    registry["formal_target_approved"] = (
+        ml_target_mask & registry["target_eligible"] & curve_formal
+    )
     registry = registry.sort_values(
         ["target_role", "target_name", "record_id"], kind="stable"
     ).reset_index(drop=True)
@@ -621,14 +977,18 @@ def build_integrated_targets(
     formal_ready = bool(
         named_count == 97
         and approved_count == 97
-        and registry.loc[registry["target_eligible"], "formal_target_approved"].all()
+        and registry.loc[
+            ml_target_mask & registry["target_eligible"], "formal_target_approved"
+        ].all()
     )
     blockers = []
     if named_count != 97:
         blockers.append("named_ppc_review_incomplete")
     if approved_count != 97:
         blockers.append("one_or_more_retained_curves_not_ppc_approved")
-    if not registry.loc[registry["target_eligible"], "formal_target_approved"].all():
+    if not registry.loc[
+        ml_target_mask & registry["target_eligible"], "formal_target_approved"
+    ].all():
         blockers.append("one_or_more_eligible_targets_lack_bound_ppc_approval")
     qa = {
         "status": (
@@ -676,10 +1036,17 @@ def build_integrated_targets(
         "only_remaining_formal_gate": (
             "named_manual_PPC_review" if blockers and all("ppc" in item for item in blockers) else None
         ),
-        "fixed_current_policy": {
-            "exact_coordinate_mA_cm2": 2.0,
-            "calculation": "complete-model bracket inversion then local latent-kinetic slope",
-            "no_extrapolation": True,
+        "primary_target_policy": {
+            "target_name": PRIMARY_TARGET,
+            "single_regime": "posterior constant slope",
+            "two_regime": "posterior model-coordinate low-potential branch slope",
+            "summary": "posterior median with 95% draw interval",
+            "exact_2mA_role": "audit_only_excluded_from_ml",
+        },
+        "exact_2mA_policy": {
+            "role": "diagnostic_audit_only",
+            "included_in_ml": False,
+            "included_in_formal_readiness": False,
         },
         "ppc_review_source": {
             "path": str(Path(ppc_review_path).resolve()),
@@ -693,7 +1060,7 @@ def build_integrated_targets(
                 ["record_id", "target_name"]
             ).any(),
             "evidence_ids_bound": bool(evidence_match.all()),
-            "functional_hashes_bound": bool(hash_match.all()),
+            "slope_draw_hashes_bound": bool(hash_match.all()),
             "all_sampler_diagnostics_pass": bool(
                 bound["sampler_diagnostics_pass"].map(_as_bool).all()
             ),
@@ -709,7 +1076,8 @@ def build_integrated_targets(
             == expected_single_regime_eligible,
             "all_eligible_targets_have_posterior_support": bool(
                 registry.loc[
-                    registry["target_eligible"], "posterior_target_supported"
+                    ml_target_mask & registry["target_eligible"],
+                    "posterior_target_supported",
                 ].all()
             ),
             "alkaline_primary_target_count_matches_registered": int(
@@ -734,6 +1102,7 @@ def build_integrated_targets(
         "bayesian_pending_queue": output_dir / "bayesian_pending_queue.csv",
         "posterior_functional_draws": output_dir
         / "posterior_functional_draws_at_2mA.csv.gz",
+        "posterior_slope_draws": output_dir / "posterior_slope_draws.csv.gz",
     }
     registry.to_csv(paths["target_registry"], index=False)
     wide = (
@@ -762,8 +1131,8 @@ def build_integrated_targets(
         [
             "record_id",
             "curve_id",
-            "evidence_id_target",
-            "functional_draws_sha256_target",
+            "evidence_id_audit",
+            "slope_draws_sha256_audit",
             "sampler_diagnostics_pass",
             "named_ppc_review_complete",
             "ppc_approved_bool",
@@ -794,7 +1163,7 @@ def build_integrated_targets(
         ~remapped_audit["formal_nuts_ppc_approved"]
     ].to_csv(paths["bayesian_pending_queue"], index=False)
 
-    source_draws_path = dataset_dir / "posterior_draws_at_2mA.csv.gz"
+    source_draws_path = dataset_dir / "posterior_slope_draws.csv.gz"
     source_draws = pd.read_csv(source_draws_path, low_memory=False)
     primary_curves = set(
         registry.loc[
@@ -803,24 +1172,9 @@ def build_integrated_targets(
             "curve_id",
         ].astype(str)
     )
-    draw_parts = [
-        source_draws.loc[
-            source_draws["curve_id"].astype(str).isin(primary_curves)
-        ].copy()
-    ]
-    present_curves = set(draw_parts[0]["curve_id"].astype(str))
-    for curve_id in sorted(primary_curves - present_curves):
-        audit_row = audit_binding.loc[curve_id]
-        draw_path = Path(str(audit_row["functional_draws_path"]))
-        if not draw_path.is_file():
-            raise FileNotFoundError(f"Functional posterior draws are missing: {draw_path}")
-        if sha256_file(draw_path) != str(audit_row["functional_draws_sha256"]):
-            raise ValueError(f"Functional posterior hash mismatch for {curve_id}")
-        part = pd.read_csv(draw_path)
-        if set(part["curve_id"].astype(str)) != {curve_id}:
-            raise ValueError(f"Functional posterior curve binding failed for {curve_id}")
-        draw_parts.append(part)
-    posterior_draws = pd.concat(draw_parts, ignore_index=True)
+    posterior_draws = source_draws.loc[
+        source_draws["curve_id"].astype(str).isin(primary_curves)
+    ].copy()
     record_by_curve = retained.set_index("curve_id")["new_record_id"]
     posterior_draws["sample_record"] = posterior_draws["curve_id"].map(
         record_by_curve
@@ -828,7 +1182,7 @@ def build_integrated_targets(
     draw_keys = ["sample_record", "posterior_draw_index"]
     expected_draw_rows = int(
         pd.to_numeric(
-            audit_binding.loc[sorted(primary_curves), "functional_target_eligible_draws"],
+            audit_binding.loc[sorted(primary_curves), "posterior_slope_eligible_draws"],
             errors="raise",
         ).sum()
     )
@@ -845,9 +1199,9 @@ def build_integrated_targets(
     if not all(draw_hard_checks.values()):
         raise ValueError(f"Remapped posterior draw checks failed: {draw_hard_checks}")
     posterior_draws.to_csv(
-        paths["posterior_functional_draws"], index=False, compression="gzip"
+        paths["posterior_slope_draws"], index=False, compression="gzip"
     )
-    qa["posterior_draw_aggregate"] = {
+    qa["posterior_slope_draw_aggregate"] = {
         "source_aggregate_path": str(
             source_draws_path.resolve()
         ),
@@ -858,5 +1212,18 @@ def build_integrated_targets(
         "expected_rows": expected_draw_rows,
         "mapping_policy": "canonical curve_id-to-record_id binding",
     }
+    exact_draws_path = dataset_dir / "posterior_draws_at_2mA.csv.gz"
+    if exact_draws_path.is_file():
+        exact_draws = pd.read_csv(exact_draws_path, low_memory=False)
+        exact_draws["sample_record"] = exact_draws["curve_id"].map(record_by_curve)
+        exact_draws.to_csv(
+            paths["posterior_functional_draws"], index=False, compression="gzip"
+        )
+        qa["exact_2mA_audit_draw_aggregate"] = {
+            "role": "diagnostic_audit_only",
+            "included_in_ml": False,
+            "source_aggregate_path": str(exact_draws_path.resolve()),
+            "source_aggregate_sha256": sha256_file(exact_draws_path),
+        }
     write_json(paths["target_qa"], qa)
     return paths

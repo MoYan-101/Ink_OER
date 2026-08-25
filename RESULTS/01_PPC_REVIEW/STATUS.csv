@@ -1,2 +1,2 @@
-dataset,expected_curve_ppc,generated_curve_ppc,sampler_pass_curve_ppc,named_ppc_approved,review_open,status
-canonical_97,97,97,97,0,True,awaiting_named_manual_review
+target_name,total_records,structurally_eligible,quantization_aware_fallback,human_review_complete,approved,status
+b_bayesian_local_line_mV_dec,97,97,2,97,97,named_human_review_complete_all_approved

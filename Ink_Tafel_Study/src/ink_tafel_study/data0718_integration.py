@@ -70,7 +70,7 @@ DIELECTRIC_BEST_AVAILABLE_IS_ESTIMATED = (
     f"{PROPERTY_NAMES['dielectric_constant']}__best_available_is_estimated"
 )
 
-PRIMARY_TARGET = "b_refit_at_2mA_mV_dec"
+PRIMARY_TARGET = "b_bayesian_local_line_mV_dec"
 
 
 def _sha256(path: Path) -> str:
@@ -610,14 +610,21 @@ def read_data0718(
 
 
 def _normalize_ir_status(value: Any) -> tuple[str, str]:
+    """Return compensation state and independent reporting-evidence state.
+
+    DATA0718-IR-SEM-001 records the user-confirmed data-dictionary meaning:
+    Sheet2 ``未报告*`` denotes no iR compensation.  The raw wording remains
+    available in ``ir_status_raw`` and is not rewritten as a paper report.
+    """
+
     text = _clean_text(value) or ""
     if text.startswith("是"):
-        return "reported_corrected", "reported"
+        return "corrected", "reported"
     if text.startswith("否"):
-        return "reported_not_corrected", "reported"
+        return "not_corrected", "reported"
     if "无法核实" in text:
-        return "not_reported_or_unverifiable", "unverifiable"
-    return "not_reported_or_unverifiable", "unreported"
+        return "not_corrected", "unverifiable"
+    return "not_corrected", "unreported"
 
 
 def _parse_compensation_fraction(value: Any) -> float:
@@ -671,16 +678,33 @@ def read_ir_sheet(path: Path) -> pd.DataFrame:
     frame["ir_direct_evidence_available"] = (
         frame["ir_original_wording"].notna() | screenshot_usable
     )
-    frame["ir_reported_corrected_binary"] = frame["ir_correction_status"].map(
-        {"reported_corrected": 1.0, "reported_not_corrected": 0.0}
+    frame["ir_compensation_corrected_binary"] = frame[
+        "ir_correction_status"
+    ].map({"corrected": 1.0, "not_corrected": 0.0})
+    frame["ir_reported_corrected_binary"] = frame[
+        "ir_compensation_corrected_binary"
+    ].where(frame["ir_reporting_evidence_state"].eq("reported"))
+    frame["ir_reporting_known_binary"] = frame[
+        "ir_reporting_evidence_state"
+    ].eq("reported").astype(int)
+    frame["ir_compensation_assignment_basis"] = np.select(
+        [
+            frame["ir_correction_status"].eq("corrected"),
+            frame["ir_reporting_evidence_state"].eq("reported")
+            & frame["ir_correction_status"].eq("not_corrected"),
+            frame["ir_reporting_evidence_state"].eq("unreported"),
+        ],
+        [
+            "source_reported_corrected",
+            "source_reported_not_corrected",
+            "user_confirmed_unreported_means_not_corrected",
+        ],
+        default="user_confirmed_unverifiable_record_means_not_corrected",
     )
-    frame["ir_reporting_known_binary"] = frame["ir_correction_status"].map(
-        {
-            "reported_corrected": 1,
-            "reported_not_corrected": 1,
-            "not_reported_or_unverifiable": 0,
-        }
-    )
+    frame["ir_compensation_state_user_confirmed"] = frame[
+        "ir_reporting_evidence_state"
+    ].isin(["unreported", "unverifiable"])
+    frame["ir_compensation_state_revision_id"] = "DATA0718-IR-SEM-001"
     return frame
 
 
@@ -918,17 +942,12 @@ def attach_targets(
         "named_ppc_review_complete",
         "formal_nuts_ppc_approved",
         "posterior_slope_variable",
-        "posterior_slope_mean_mV_dec",
-        "posterior_slope_interval_low_mV_dec",
-        "posterior_slope_interval_high_mV_dec",
-        "functional_target_supported",
-        "functional_target_support_fraction",
-        "functional_target_median_mV_dec",
-        "functional_target_mean_mV_dec",
-        "functional_target_hdi_low_mV_dec",
-        "functional_target_hdi_high_mV_dec",
+        "posterior_slope_median_mV_dec",
+        "posterior_slope_draw_hdi_low_mV_dec",
+        "posterior_slope_draw_hdi_high_mV_dec",
+        "slope_draws_artifact_valid",
         "evidence_id",
-        "functional_draws_sha256",
+        "slope_draws_sha256",
     ]
     audit = bayesian_audit[audit_columns].copy()
     if audit["curve_id"].duplicated().any():
@@ -942,6 +961,9 @@ def attach_targets(
             "formal_target_approved",
             "exclusion_reason",
             "sample_candidate_gate_reason",
+            "target_value_mV_dec",
+            "target_interval_low_mV_dec",
+            "target_interval_high_mV_dec",
         ]
     ].rename(
         columns={
@@ -950,6 +972,9 @@ def attach_targets(
             "formal_target_approved": "legacy_formal_target_approved",
             "exclusion_reason": "legacy_target_exclusion_reason",
             "sample_candidate_gate_reason": "legacy_sample_candidate_gate_reason",
+            "target_value_mV_dec": "registered_primary_value_mV_dec",
+            "target_interval_low_mV_dec": "registered_primary_interval_low_mV_dec",
+            "target_interval_high_mV_dec": "registered_primary_interval_high_mV_dec",
         }
     )
     result = records.merge(audit, on="curve_id", how="left", validate="one_to_one")
@@ -957,10 +982,11 @@ def attach_targets(
     if result["selected_model"].isna().any():
         raise ValueError("Every retained curve must have Bayesian evidence")
 
-    split_override = result["curve_id"].isin(["sr042_v1", "sr042_v2"])
     result["bayesian_primary_provisional_eligible"] = (
-        result["legacy_target_eligible"].fillna(False).astype(bool) | split_override
-    ) & result["functional_target_supported"].fillna(False).astype(bool)
+        result["legacy_target_eligible"].fillna(False).astype(bool)
+        & result["legacy_posterior_target_supported"].fillna(False).astype(bool)
+        & result["slope_draws_artifact_valid"].fillna(False).astype(bool)
+    )
     result["bayesian_primary_formal_eligible"] = (
         result["bayesian_primary_provisional_eligible"]
         & result["named_ppc_review_complete"].fillna(False).astype(bool)
@@ -969,22 +995,19 @@ def attach_targets(
     result["bayesian_primary_eligibility_reason"] = result[
         "legacy_target_exclusion_reason"
     ].fillna("missing_legacy_target_row")
-    result.loc[split_override, "bayesian_primary_eligibility_reason"] = (
-        "eligible_after_user_confirmed_curve_split_ppc_pending"
-    )
     result.loc[
         result["bayesian_primary_provisional_eligible"]
-        & ~split_override,
+        ,
         "bayesian_primary_eligibility_reason",
     ] = "eligible_ppc_pending"
     result["y_tafel_bayesian_primary_mV_dec"] = result[
-        "functional_target_median_mV_dec"
+        "registered_primary_value_mV_dec"
     ].where(result["bayesian_primary_provisional_eligible"])
     result["y_tafel_bayesian_primary_interval_low_mV_dec"] = result[
-        "functional_target_hdi_low_mV_dec"
+        "registered_primary_interval_low_mV_dec"
     ].where(result["bayesian_primary_provisional_eligible"])
     result["y_tafel_bayesian_primary_interval_high_mV_dec"] = result[
-        "functional_target_hdi_high_mV_dec"
+        "registered_primary_interval_high_mV_dec"
     ].where(result["bayesian_primary_provisional_eligible"])
     return result
 
@@ -1164,9 +1187,9 @@ def source_decisions() -> pd.DataFrame:
         ),
         (
             "iR correction state",
-            "Data_0718.xlsx Sheet2",
-            "canonical_three_state",
-            "reported_corrected / reported_not_corrected / not_reported_or_unverifiable",
+            "Data_0718.xlsx Sheet2 + DATA0718-IR-SEM-001",
+            "canonical_compensation_state_with_separate_reporting_evidence",
+            "corrected / not_corrected / unverifiable",
         ),
         (
             "iR compensation fraction",
@@ -1188,9 +1211,9 @@ def source_decisions() -> pd.DataFrame:
         ),
         (
             "primary Tafel target",
-            "Bayesian exact-2 mA complete-model functional target",
+            "Bayesian local-line slope target",
             "provisional_until_named_PPC",
-            "functional median and 95% HDI; formal approval is still pending",
+            "eta >= 0.15 V strict observed-current progression, with calibrated quantization-aware PAVA fallback only for Records 23 and 74; posterior median and 95% interval",
         ),
         (
             "solvent-mixture property proxies",
@@ -1552,12 +1575,11 @@ def build_package(
             "doi",
             "electrolyte_scope",
             "selected_model",
-            "functional_target_supported",
-            "functional_target_support_fraction",
-            "functional_target_median_mV_dec",
-            "functional_target_mean_mV_dec",
-            "functional_target_hdi_low_mV_dec",
-            "functional_target_hdi_high_mV_dec",
+            "posterior_slope_variable",
+            "posterior_slope_median_mV_dec",
+            "posterior_slope_draw_hdi_low_mV_dec",
+            "posterior_slope_draw_hdi_high_mV_dec",
+            "slope_draws_artifact_valid",
             "bayesian_primary_provisional_eligible",
             "bayesian_primary_formal_eligible",
             "bayesian_primary_eligibility_reason",
@@ -1568,7 +1590,7 @@ def build_package(
             "named_ppc_review_complete",
             "formal_nuts_ppc_approved",
             "evidence_id",
-            "functional_draws_sha256",
+            "slope_draws_sha256",
         ]
     ].copy()
 
@@ -1665,10 +1687,10 @@ def build_package(
             "new43_median_mV_dec": float(
                 master.loc[master["record_id"].eq(43), "y_tafel_bayesian_primary_mV_dec"].iloc[0]
             ),
-            "new50_primary_is_missing": bool(
+            "new50_primary_is_present": bool(
                 master.loc[
                     master["record_id"].eq(50), "y_tafel_bayesian_primary_mV_dec"
-                ].isna().iloc[0]
+                ].notna().iloc[0]
             ),
         },
         "data_quality": {
@@ -1766,49 +1788,36 @@ def build_package(
                 .eq(master[PROPERTY_NAMES["dielectric_constant"]].isna().astype(int))
                 .all()
             ),
-            "ir_three_state_counts_match": ir_counts
+            "ir_compensation_state_counts_match": ir_counts
             == {
-                "not_reported_or_unverifiable": 41,
-                "reported_corrected": 38,
-                "reported_not_corrected": 18,
+                "corrected": 38,
+                "not_corrected": 59,
             },
-            "primary_provisional_target_count_is_82": int(
+            "primary_provisional_target_count_is_97": int(
                 master["bayesian_primary_provisional_eligible"].sum()
             )
-            == 82,
-            "alkaline_primary_provisional_target_count_is_78": int(
+            == 97,
+            "alkaline_primary_provisional_target_count_is_90": int(
                 (
                     master["bayesian_primary_provisional_eligible"]
                     & master["electrolyte_scope"].eq("alkaline")
                 ).sum()
             )
-            == 78,
-            "new42_target_matches_evidence": bool(
-                np.isclose(
-                    master.loc[
-                        master["record_id"].eq(42),
-                        "y_tafel_bayesian_primary_mV_dec",
-                    ].iloc[0],
-                    83.23748400372898,
-                    rtol=0,
-                    atol=1e-9,
-                )
+            == 90,
+            "new42_primary_target_present": bool(
+                master.loc[
+                    master["record_id"].eq(42), "y_tafel_bayesian_primary_mV_dec"
+                ].notna().iloc[0]
             ),
-            "new43_target_matches_evidence": bool(
-                np.isclose(
-                    master.loc[
-                        master["record_id"].eq(43),
-                        "y_tafel_bayesian_primary_mV_dec",
-                    ].iloc[0],
-                    40.56268520057031,
-                    rtol=0,
-                    atol=1e-9,
-                )
+            "new43_primary_target_present": bool(
+                master.loc[
+                    master["record_id"].eq(43), "y_tafel_bayesian_primary_mV_dec"
+                ].notna().iloc[0]
             ),
-            "new50_primary_target_missing": bool(
+            "new50_primary_target_present": bool(
                 master.loc[
                     master["record_id"].eq(50), "y_tafel_bayesian_primary_mV_dec"
-                ].isna().iloc[0]
+                ].notna().iloc[0]
             ),
         },
     }
@@ -1853,7 +1862,7 @@ This package is a non-destructive, provisional data-layer rebuild. It does not m
 - Derived formulation fields: recomputed from primitive fields, not copied from cached Excel formulas.
 - iR: three-state categorical field from Sheet2.
 - Solvent properties: source-backed canonical proxy registry at 298.15 K. Legacy `physics_*` fields are audit-only.
-- Primary response: Bayesian complete-model exact-2 mA functional median. It remains provisional until named PPC approval.
+- Primary response: Bayesian local-line posterior median from eta >= 0.15 V. Records 23 and 74 use the calibrated quantization-aware PAVA fallback after the strict observed-current progression selector has no support. It remains provisional until named PPC approval.
 - Approved manual corrections are applied from a hash-frozen registry while workbook values remain in `*_source_raw` audit columns.
 
 ## Missingness rule
@@ -1874,7 +1883,7 @@ This package is a non-destructive, provisional data-layer rebuild. It does not m
 
 - `data0718_complete_master.csv` / `.parquet`: complete canonical record table.
 - `modeling_candidates_provisional.csv`: alkaline, target-supported, row-QA-passing candidates after feature gates; not for formal inference.
-- `bayesian_tafel_targets_provisional.csv`: exact-2 mA target summaries, support gates, PPC state, and evidence hashes.
+- `bayesian_tafel_targets_provisional.csv`: low-potential posterior target summaries, PPC state, and slope-draw evidence hashes.
 - `record_curve_crosswalk.csv`: complete 98-curve legacy-to-new mapping and the excluded duplicate.
 - `feature_registry.csv`: missingness, panel, provenance, and include/drop decisions.
 - `legacy_0523_comparison_long.csv` and summary: source comparison; legacy values are never model predictors.

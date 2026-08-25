@@ -1,0 +1,79 @@
+{
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "97c74d7908195d0e6a3e188673b2eb84d797d9d8a8026d2ce3c6db7fcfd4889a",
+      "size_bytes": 1263
+    },
+    {
+      "path": "bayesian_audit.csv",
+      "sha256": "3bd0cf97571423816f884a40e4f671844901498c9b3100506d85097276e196bb",
+      "size_bytes": 114931
+    },
+    {
+      "path": "bayesian_targets.csv",
+      "sha256": "2e3c00c01d830b43d1fc667e9d79002578530b6e6469587007962267f47f3366",
+      "size_bytes": 76979
+    },
+    {
+      "path": "corrections.csv",
+      "sha256": "dd7bf883556367de528f7e4cea95a16da7e393214c9095690664337efa3bc36b",
+      "size_bytes": 11503
+    },
+    {
+      "path": "data_decisions.csv",
+      "sha256": "d1c3d23b677c54db1567aa17712e8381507354846dab7e9825ec770617bd095d",
+      "size_bytes": 2309
+    },
+    {
+      "path": "feature_registry.csv",
+      "sha256": "c486c6d0705fc17e05b5ffcd7533555fcafae543eca2cdbeeb31f1510428546c",
+      "size_bytes": 9095
+    },
+    {
+      "path": "ir_semantic_revision.json",
+      "sha256": "2d62b8a062afc023c1fdce23674bcfeb8ecda45841d21a2f248d54f5b4de33ba",
+      "size_bytes": 825
+    },
+    {
+      "path": "low_potential_target_audit.csv",
+      "sha256": "2e3c00c01d830b43d1fc667e9d79002578530b6e6469587007962267f47f3366",
+      "size_bytes": 76979
+    },
+    {
+      "path": "master.csv",
+      "sha256": "3d95a6df945d25f6b9d5cd066f89b093c5084788954c247671a2f658b2eb4386",
+      "size_bytes": 287738
+    },
+    {
+      "path": "master.parquet",
+      "sha256": "1bff264e79a857f0780d83177e2bcbc12e67e1c8411ec6ddbf095e52187e9040",
+      "size_bytes": 240051
+    },
+    {
+      "path": "ml_ready.csv",
+      "sha256": "39f752afe69b7a8cc030bd2e4bb9cf48a9a67c69de70f8b02245eaad80dbaaa0",
+      "size_bytes": 57207
+    },
+    {
+      "path": "panel_schema.csv",
+      "sha256": "559447a83fecbfcd054055f5648891d3ca9c8f9c517b957532fcf34dac72e187",
+      "size_bytes": 13395
+    },
+    {
+      "path": "posterior_slope_draws.csv.gz",
+      "sha256": "42188225abd6a1a76e3b08cb6e310ab322260b6b10ee9f409975d310505e24a4",
+      "size_bytes": 27237263
+    },
+    {
+      "path": "qa.json",
+      "sha256": "4e9654ba9e93cc2e2d307e53713dad5b9365b2bb396af8776c96fe1c306e05dc",
+      "size_bytes": 2668
+    },
+    {
+      "path": "target_registry.csv",
+      "sha256": "a81d76bd6d185a92acd100929ee83c46cec678912bf460a8fbeb7120633e4758",
+      "size_bytes": 102223
+    }
+  ]
+}

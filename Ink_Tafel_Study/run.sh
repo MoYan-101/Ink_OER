@@ -15,7 +15,7 @@ if ! "${PYTHON_BIN}" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] 
 fi
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 {curate|refit|evaluate|report|all} [options]" >&2
+  echo "Usage: $0 {curate|refit|evaluate|report|optimize|feature-develop|cardinal-classify|posterior-cardinal-classify|posterior-cardinal-threeclass-optuna|posterior-cardinal-contiguous-threeclass|cardinal-develop|feature-associate|all} [options]" >&2
   exit 2
 fi
 

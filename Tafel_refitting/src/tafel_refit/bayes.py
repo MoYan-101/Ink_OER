@@ -24,6 +24,7 @@ from .pipeline import workflow_hashes
 
 
 LOG10 = np.log(10.0)
+OER_EQUILIBRIUM_POTENTIAL_V_RHE = 1.23
 
 
 def _figure_style() -> None:
@@ -38,6 +39,98 @@ def _figure_style() -> None:
             ],
         }
     )
+
+
+def oer_overpotential_V(potential_rhe_V: np.ndarray) -> np.ndarray:
+    """Convert an absolute RHE potential axis to OER overpotential."""
+
+    potential = np.asarray(potential_rhe_V, dtype=float)
+    if potential.ndim != 1 or not len(potential) or not np.isfinite(potential).all():
+        raise ValueError("PPC RHE potentials must be a non-empty finite 1D array")
+    return potential - OER_EQUILIBRIUM_POTENTIAL_V_RHE
+
+
+def render_posterior_predictive_plot(
+    *,
+    curve_id: str,
+    model_name: str,
+    potential_rhe_V: np.ndarray,
+    observed_log10_current: np.ndarray,
+    posterior_predictive_draws: np.ndarray,
+    output_path: Path,
+    paper_exact: bool = False,
+) -> dict[str, float]:
+    """Render a PPC against OER overpotential without changing model coordinates."""
+
+    potential = np.asarray(potential_rhe_V, dtype=float)
+    y = np.asarray(observed_log10_current, dtype=float)
+    ppc_array = np.asarray(posterior_predictive_draws, dtype=float)
+    if ppc_array.ndim != 2 or ppc_array.shape[1] != len(y):
+        raise ValueError("Posterior-predictive draws must have shape (draw, observation)")
+    if len(potential) != len(y):
+        raise ValueError("PPC potential and observation arrays must have equal length")
+
+    eta = oer_overpotential_V(potential)
+    ppc_median = np.median(ppc_array, axis=0)
+    ppc_low = np.quantile(ppc_array, 0.025, axis=0)
+    ppc_high = np.quantile(ppc_array, 0.975, axis=0)
+    ppc_rmse = float(np.sqrt(np.mean(np.square(y - ppc_median))))
+    ppc_coverage = float(np.mean((y >= ppc_low) & (y <= ppc_high)))
+
+    _figure_style()
+    order = np.argsort(eta)
+    fig, ax = plt.subplots(figsize=(8.2, 4.8))
+    ax.fill_between(
+        eta[order],
+        ppc_low[order],
+        ppc_high[order],
+        color="#4472C4",
+        alpha=0.22,
+        linewidth=0,
+        label="95% posterior predictive interval",
+    )
+    ax.plot(
+        eta[order],
+        ppc_median[order],
+        color="#4472C4",
+        linewidth=2.0,
+        label="Posterior predictive median",
+    )
+    ax.scatter(
+        eta,
+        y,
+        s=22,
+        facecolor="white",
+        edgecolor="#222222",
+        linewidth=0.8,
+        zorder=3,
+        label="Observed bins" if not paper_exact else "Observed raw points",
+    )
+    ax.set_title(f"{curve_id}: posterior predictive check")
+    ax.set_xlabel(r"OER overpotential, $\eta = E_{\mathrm{RHE}} - 1.23$ V (V)")
+    ax.set_ylabel(r"$\log_{10}$(current)")
+    ax.text(
+        0.01,
+        0.99,
+        f"{model_spec(model_name).display_name}; 95% point coverage = {ppc_coverage:.1%}",
+        transform=ax.transAxes,
+        va="top",
+        ha="left",
+        color="#333333",
+        fontsize=9,
+    )
+    ax.grid(color="#D9D9D9", linewidth=0.7, alpha=0.65)
+    ax.legend(frameon=False, loc="lower right")
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+    return {
+        "posterior_predictive_rmse_log10": ppc_rmse,
+        "posterior_predictive_95_coverage_fraction": ppc_coverage,
+        "overpotential_min_V": float(np.min(eta)),
+        "overpotential_max_V": float(np.max(eta)),
+    }
 
 
 def _bayes_mean(
@@ -203,14 +296,15 @@ def run_bayesian_confirmation(
         points = points.loc[
             points["curve_id"].eq(curve_id) & points["used_for_log_fit"].astype(bool)
         ].copy()
-        x = points["potential_raw"].to_numpy(dtype=float)
-        x = x - np.min(x)
+        potential_rhe_V = points["potential_raw"].to_numpy(dtype=float)
+        x = potential_rhe_V - np.min(potential_rhe_V)
         y = np.log10(points["current_raw"].to_numpy(dtype=float))
         transition_width = 0.01
         likelihood_name = "iid_normal_fixed_sigma_0p10_raw_points"
     else:
         points = pd.read_csv(run_dir / "csv" / "binned_curve_points.csv")
         points = points.loc[points["curve_id"].eq(curve_id)].copy()
+        potential_rhe_V = points["potential_V"].to_numpy(dtype=float)
         x = points["relative_potential_V"].to_numpy(dtype=float)
         y = points["log10_current"].to_numpy(dtype=float)
         transition_width = float(selected_row.iloc[0].get("transition_width_V", 0.01))
@@ -352,6 +446,9 @@ def run_bayesian_confirmation(
         "divergences": divergences,
         "posterior_predictive_rmse_log10": ppc_rmse,
         "posterior_predictive_95_coverage_fraction": ppc_coverage,
+        "ppc_x_axis": "oer_overpotential_V",
+        "ppc_x_axis_formula": "eta_V = potential_V_vs_RHE - 1.23",
+        "oer_equilibrium_potential_V_vs_RHE": OER_EQUILIBRIUM_POTENTIAL_V_RHE,
         "sampler_diagnostics_pass": sampler_diagnostics_pass,
         "model_fit_review_required": True,
         "deterministic_run_status": run_status.get("status"),
@@ -388,51 +485,13 @@ def run_bayesian_confirmation(
         json.dumps(diagnostics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    _figure_style()
-    order = np.argsort(x)
-    fig, ax = plt.subplots(figsize=(8.2, 4.8))
-    ax.fill_between(
-        x[order],
-        ppc_low[order],
-        ppc_high[order],
-        color="#4472C4",
-        alpha=0.22,
-        linewidth=0,
-        label="95% posterior predictive interval",
+    render_posterior_predictive_plot(
+        curve_id=curve_id,
+        model_name=model_name,
+        potential_rhe_V=potential_rhe_V,
+        observed_log10_current=y,
+        posterior_predictive_draws=ppc_array,
+        output_path=ppc_plot,
+        paper_exact=paper_exact,
     )
-    ax.plot(
-        x[order],
-        ppc_median[order],
-        color="#4472C4",
-        linewidth=2.0,
-        label="Posterior predictive median",
-    )
-    ax.scatter(
-        x,
-        y,
-        s=22,
-        facecolor="white",
-        edgecolor="#222222",
-        linewidth=0.8,
-        zorder=3,
-        label="Observed bins" if not paper_exact else "Observed raw points",
-    )
-    ax.set_title(f"{curve_id}: posterior predictive check")
-    ax.set_xlabel("Relative potential (assumed V; source header unverified)")
-    ax.set_ylabel("log10(current)")
-    ax.text(
-        0.01,
-        0.99,
-        f"{model_spec(model_name).display_name}; 95% point coverage = {ppc_coverage:.1%}",
-        transform=ax.transAxes,
-        va="top",
-        ha="left",
-        color="#333333",
-        fontsize=9,
-    )
-    ax.grid(color="#D9D9D9", linewidth=0.7, alpha=0.65)
-    ax.legend(frameon=False, loc="lower right")
-    fig.tight_layout()
-    fig.savefig(ppc_plot, dpi=180, bbox_inches="tight")
-    plt.close(fig)
     return netcdf_path, summary_csv, diagnostics_json, ppc_plot

@@ -1,0 +1,256 @@
+contract_id: posterior_cardinal_presto_accuracy_development_v1
+contract_version: 1.0.0
+status: posthoc_accuracy_development_frozen_before_packaged_run
+frozen_date: 2026-08-21
+stage: posterior-cardinal-presto-accuracy-development-v1
+
+scientific_scope:
+  analysis_role: posthoc_adaptive_accuracy_development_sensitivity
+  population: all97
+  expected_records: 97
+  expected_connected_groups: 80
+  one_ml_row_per_record: true
+  posterior_draws_expanded_as_samples: false
+  class_rows_expanded_as_samples: false
+  independent_confirmation: false
+  scientifically_releasable: false
+  may_replace_active_model: false
+  feature_claim_allowed: false
+  causal_claim_allowed: false
+  mechanistic_claim_allowed: false
+
+immutable_parents:
+  probability:
+    expected_artifact_tree_sha256: 257c7438545007a3eada169a8d2cdbcccb59a30c3b2f89803128001cf422c0db
+    required_files:
+      inputs/records.csv: b51da12097f24c4efcc93096a12f37c8728d7487e17805f488243513389664c5
+      registry/contiguous_three_class_soft_labels.csv: 7d7ddbf7014a480eee78ccd8353ae2f1894e6eb295ce4b20b69430f66799695d
+      folds/outer_split_manifest.csv: 5fff88517bbbc644e7306264f7f3bb866dd1d21cfcbec0af0e230047f047d330
+      folds/inner_split_manifest.csv: 603e5daa6432cd8115a6c461004b6774838ef770ddacb3afb4f91ebd8db7fc2f
+      analyses/oof_probabilities.csv: cb86ad03e463e640fd20fe9b62eab47aa2759fa20203880e8682aa853c849ee3
+      analyses/presto_inner_oof_candidates.csv: 4c8301b3a70723324a8206d9df7add91e0c619a07f6d0bde8d53669e4e9fabc7
+      analyses/direct_gower_inner_oof.csv: 43ef0f7bf637b3efd227f5efe2af8e414e366f2dd67a2b68b36241bfd745265d
+      analyses/outer_selections.csv: c3c9251480cb53d3e785e80f3eb7c6cb58f8bd3abc0e335cd5926660633c5cf1
+  policy:
+    expected_artifact_tree_sha256: 67005476961140e6d6b8a610b700c55863465f35953c426d5b9d698d4bb04f13
+    required_files:
+      analyses/policy_oof_decisions.csv: f7889304fb07a58c42972d78527931d34caf6bf108cb78b266c2f4a75cd408ca
+      analyses/outer_selections.csv: aabe1c89c7a58ecdcda491097d2ba7fa2cb0ab1aa0b98ee2bc8e28d5916df8b0
+  access: read_only
+  output_must_be_new_empty_and_disjoint_from_both_parents: true
+
+label_scheme:
+  supervised_class_order: [low_60_side, 120_side, high_off]
+  soft_label_columns: [q_low_60_side, q_120_side, q_high_off]
+  prediction_columns: [p_low_60_side, p_120_side, p_high_off]
+  posterior_argmax_training_or_selection_use: forbidden
+
+validation:
+  outer_manifest_reused_exactly: true
+  outer_repeats: 10
+  outer_folds: 5
+  inner_manifest_reused_exactly: true
+  inner_folds: 4
+  grouping: publication_verified_laboratory_recipe_hash_connected_components
+  all_learned_operations_fold_local: true
+  outer_test_used_for_feature_model_penalty_or_threshold_selection: false
+  aggregate_repeated_oof_by_record_before_inference: true
+
+feature_construction:
+  context_sources:
+    - catalyst_active_material_type
+    - catalyst_loading_mg_cm2_selected
+    - electrolyte_molarity_M
+    - rpm
+    - scan_rate_mV_s
+    - ir_correction_status
+    - electrolyte_scope
+  ionomer_feature: log1p_ionomer_to_solvent_ratio
+  property_feature: solvent_polarity_coordinate
+  property_sources:
+    - solvent_mixture_property_proxy_surface_tension_mN_m
+    - solvent_mixture_property_proxy_density_kg_m3
+    - solvent_mixture_property_proxy_dielectric_constant_best_available
+  property_coordinate_fit:
+    - training_fold_median_imputation
+    - training_fold_standardization
+    - training_fold_pca_one_component
+    - sign_anchor_positive_dielectric_loading
+  rare_min_frequency: 3
+
+high_gate:
+  estimator: presto_inspired_soft_fused_continuation_ratio
+  feature_sets:
+    H0:
+      name: novelty_only
+      inherited_outer_probability: true
+      numeric_features: [gower_novelty]
+    H1:
+      name: novelty_plus_signed_polarity
+      inherited_outer_probability: false
+      numeric_features: [gower_novelty, solvent_polarity_coordinate]
+  one_property_builder_per_training_fold_for_novelty_and_signed_coordinate: true
+  novelty_neighbors: 5
+  novelty_same_connected_group_excluded_for_training_rows: true
+  penalty_grid: [0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
+  selection:
+    primary: grouped_inner_oof_high_bernoulli_soft_log_loss
+    tiebreaks:
+      - lower_high_brier
+      - larger_penalty
+
+conditional_branch:
+  target: q_low_divided_by_q_low_plus_q_intermediate
+  sample_weight: q_low_plus_q_intermediate
+  zero_conditional_mass_records_excluded_before_feature_fit: true
+  C0:
+    name: inherited_active_direct_gower_conditional
+    inherited_inner_and_outer_predictions: true
+  C1:
+    name: joint_property_binary_multiscale_gower
+    feature_set: context_plus_ionomer_ratio_plus_signed_polarity
+    neighbors: [9, 15, 21, 25, 31, 40]
+    distance_power: 1.0
+    epsilon: 0.000000000001
+    multiscale_aggregation: equal_probability_average
+    block_weights:
+      context: 0.5
+      formulation_joint: 0.5
+    within_formulation_feature_weights:
+      log1p_ionomer_to_solvent_ratio: 0.5
+      solvent_polarity_coordinate: 0.5
+  C2:
+    name: joint_property_gaussian_map_soft_logistic
+    feature_set: context_plus_ionomer_ratio_plus_signed_polarity
+    feature_prior_scale_grid: [0.25, 0.5, 1.0]
+    intercept_prior_scale: 5.0
+    maximum_iterations: 1000
+    tolerance: 0.00000001
+    selection:
+      primary: grouped_inner_oof_conditional_soft_log_loss
+      tiebreaks:
+        - lower_conditional_brier
+        - smaller_feature_prior_scale
+  noneligible_control:
+    candidate_id: C1_ionomer_only_control
+    estimator: direct_binary_multiscale_gower
+    feature_set: context_plus_ionomer_ratio
+    eligible_for_architecture_selection: false
+
+candidate_architectures:
+  fixed_arms: [H0C0, H0C1, H0C2, H1C0, H1C1, H1C2]
+  adaptive_output: nested_selected
+  complexity_rank:
+    H0C0: 0
+    H0C1: 1
+    H0C2: 2
+    H1C0: 1
+    H1C1: 2
+    H1C2: 3
+  probability_composition:
+    high: selected_high_gate_probability
+    low: one_minus_high_times_conditional_low
+    intermediate: one_minus_high_times_conditional_intermediate
+
+nested_architecture_selection:
+  scope: grouped_inner_oof_within_each_outer_training_split
+  primary: fold_equal_full_three_class_soft_log_loss
+  tiebreaks:
+    - lower_multiclass_brier
+    - lower_conditional_soft_log_loss
+    - lower_complexity_rank
+    - lexical_candidate_id
+  hard_or_modal_labels_used: false
+
+primary_hard_policy:
+  role: conditional_branch_accuracy_comparison_with_high_alert_frozen
+  high_score_threshold_and_raw_margin_source: immutable_active_policy_v2
+  high_alert_refit_or_reselection: forbidden
+  record_high_rule: mean_inherited_raw_high_margin_at_or_above_zero
+  non_high_rule: argmax_mean_candidate_low_intermediate_probabilities
+  exact_H0C0_parity_required: true
+
+dual_threshold_sensitivity:
+  role: fully_nested_posthoc_decision_sensitivity
+  architecture_source: probability_objective_nested_selected_for_that_outer_split
+  hard_utility_must_not_reselect_among_fixed_architectures: true
+  high_threshold_grid: [0.03, 0.05, 0.075, 0.10, 0.125, 0.15, 0.175, 0.20, 0.225, 0.25, 0.275, 0.30, 0.35, 0.40, 0.50, 0.75, 1.00]
+  intermediate_conditional_threshold_grid: [0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65]
+  objective: posterior_expected_hard_accuracy
+  expected_high_false_positive_rate_cap: 0.20
+  selection_scope: grouped_inner_oof_within_each_outer_training_split
+  tiebreaks:
+    - higher_soft_balanced_accuracy
+    - higher_soft_high_recall
+    - lower_soft_high_false_positive_rate
+    - higher_high_threshold
+    - higher_intermediate_threshold
+    - lexical_candidate_id
+  record_aggregation:
+    high: mean_p_high_minus_split_high_threshold_at_or_above_zero
+    intermediate_if_not_high: mean_conditional_intermediate_probability_minus_split_intermediate_threshold_at_or_above_zero
+    otherwise: low
+
+metrics:
+  probability_primary:
+    - full_coverage_three_class_soft_log_loss
+    - multiclass_brier
+    - conditional_soft_log_loss_weighted_by_q_non_high
+  hard_descriptive:
+    - modal_accuracy
+    - balanced_accuracy
+    - macro_f1
+    - posterior_expected_hard_accuracy
+    - class_recall
+  probability_and_policy_metrics_reported_separately: true
+
+acceptance_criteria:
+  primary_probability:
+    candidate: nested_selected
+    comparator: H0C0
+    full_soft_log_loss_strictly_below: 0.819451
+    multiclass_brier_at_or_below: 0.272466
+  primary_frozen_high_policy:
+    candidate: nested_selected
+    comparator: H0C0
+    expected_records: 97
+    modal_correct_count_strictly_above: 72
+    balanced_accuracy_at_or_above: 0.577708
+    macro_f1_at_or_above: 0.602513
+  bootstrap_supported_development_gain:
+    probability_comparison: nested_selected_minus_H0C0
+    probability_metric: delta_full_soft_log_loss
+    probability_ci95_high_strictly_below: 0.0
+    policy_comparison: nested_selected_primary_frozen_high_minus_H0C0_primary_frozen_high
+    policy_metric: delta_modal_accuracy
+    policy_ci95_low_strictly_above: 0.0
+    probability_and_accuracy_rows_must_not_come_from_different_candidates: true
+  outcome_handling:
+    run_complete_regardless_of_improvement: true
+    development_evidence_only: true
+    active_model_promotion_forbidden: true
+  execution:
+    n_jobs_core_csv_parity_required: [1, 2]
+    smoke_manifest_must_pass: true
+    full_manifest_must_pass: true
+
+connected_group_inference:
+  bootstrap_repetitions: 2000
+  smoke_bootstrap_repetitions: 100
+  bootstrap_seed: 20260821
+  unit: connected_group
+  aggregate_repeated_oof_before_resampling: true
+  paired_comparator: H0C0
+
+development_boundary:
+  candidates_were_proposed_after_reviewing_closed_outer_oof: true
+  nested_cv_does_not_remove_global_postselection: true
+  independent_confirmation_requires_future_precommitted_data: true
+  results_are_development_evidence_only: true
+  active_model_pointer_must_not_change: true
+
+smoke_mode:
+  outer_repeats: 1
+  outer_folds: 5
+  same_output_schema_as_full_run: true
+  scientifically_releasable: false

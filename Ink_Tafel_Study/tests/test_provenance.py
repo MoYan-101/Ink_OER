@@ -72,6 +72,75 @@ def test_input_hash_registry_passes_and_fails_closed_on_change(tmp_path: Path) -
         _initialize_provenance(config, run_dir, smoke=True)
 
 
+def test_active_source_run_is_not_a_static_input_hash_registration(
+    tmp_path: Path,
+) -> None:
+    from ink_tafel_study.provenance import sha256_file
+
+    input_file = tmp_path / "source.csv"
+    input_file.write_text("x\n1\n", encoding="utf-8")
+    active_source = tmp_path / "active_source"
+    active_source.mkdir()
+    (active_source / "mutable_run_artifact.txt").write_text(
+        "runner verifies this separately\n", encoding="utf-8"
+    )
+    config = StudyConfig(
+        path=tmp_path / "study.yaml",
+        project_root=tmp_path,
+        repository_root=tmp_path,
+        raw={
+            "paths": {
+                "source": "source.csv",
+                "output_root": "outputs",
+                "active_source_run": "active_source",
+            },
+            "input_hashes": {
+                "enforce": True,
+                "tree_hash_algorithm": (
+                    "sha256-relative-path-size-content-v1"
+                ),
+                "expected": {"source": sha256_file(input_file)},
+            },
+        },
+    )
+
+    manifest = _input_manifest(config)
+
+    assert "active_source_run" not in manifest
+    assert manifest["_hash_validation"]["status"] == "pass"
+    assert manifest["_hash_validation"]["missing_registrations"] == []
+
+
+def test_posthoc_full_run_mode_forbids_scientific_conclusion_claims(
+    tmp_path: Path,
+) -> None:
+    config = StudyConfig(
+        path=tmp_path / "study.yaml",
+        project_root=tmp_path,
+        repository_root=tmp_path,
+        raw={"paths": {"output_root": "outputs"}},
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+
+    _initialize_provenance(
+        config,
+        run_dir,
+        smoke=False,
+        scientific_conclusions_allowed=False,
+        analysis_role="posthoc_exploratory_sensitivity",
+    )
+
+    mode = json.loads(
+        (run_dir / "provenance" / "run_mode.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert mode["smoke"] is False
+    assert mode["scientific_conclusions_allowed"] is False
+    assert mode["analysis_role"] == "posthoc_exploratory_sensitivity"
+
+
 def test_directory_tree_summary_is_recursive_location_independent_and_content_sensitive(
     tmp_path: Path,
 ) -> None:

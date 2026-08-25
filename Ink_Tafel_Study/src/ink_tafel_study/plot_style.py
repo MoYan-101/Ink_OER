@@ -24,6 +24,10 @@ PALETTE = {
     "violet": "#9A4D8E",
 }
 
+_SUPPORTED_FIGURE_FORMATS = frozenset(
+    {"pdf", "svg", "eps", "png", "jpg", "jpeg", "tif", "tiff"}
+)
+
 
 def apply_publication_style(font_size: int = 12) -> None:
     plt.rcParams.update(
@@ -37,6 +41,9 @@ def apply_publication_style(font_size: int = 12) -> None:
             "legend.frameon": False,
             "pdf.fonttype": 42,
             "svg.fonttype": "none",
+            # Matplotlib otherwise creates random SVG element identifiers,
+            # which makes byte-identical reruns impossible to verify.
+            "svg.hashsalt": "ink-tafel-study-v1",
         }
     )
 
@@ -52,10 +59,28 @@ def save_figure(
     base.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout(pad=1.5)
     written: list[Path] = []
-    for extension in formats:
+    normalized_formats = tuple(
+        str(extension).strip().lower().lstrip(".") for extension in formats
+    )
+    unsupported = sorted(set(normalized_formats) - _SUPPORTED_FIGURE_FORMATS)
+    if unsupported:
+        raise ValueError(f"Unsupported figure formats: {unsupported}")
+    for extension in normalized_formats:
         path = base.with_suffix(f".{extension}")
-        fig.savefig(path, dpi=dpi, bbox_inches="tight", facecolor="white")
+        metadata = (
+            {"CreationDate": None, "ModDate": None}
+            if extension == "pdf"
+            else {"Date": None}
+            if extension == "svg"
+            else None
+        )
+        fig.savefig(
+            path,
+            dpi=dpi,
+            bbox_inches="tight",
+            facecolor="white",
+            metadata=metadata,
+        )
         written.append(path)
     plt.close(fig)
     return written
-

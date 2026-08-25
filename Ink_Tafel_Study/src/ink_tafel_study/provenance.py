@@ -52,6 +52,7 @@ def environment_manifest(repository_root: Path) -> dict[str, Any]:
         "optuna",
         "pymc",
         "arviz",
+        "catboost",
     ]
     packages: dict[str, str | None] = {}
     for name in package_names:

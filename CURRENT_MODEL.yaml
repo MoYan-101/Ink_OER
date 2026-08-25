@@ -1,0 +1,60 @@
+schema_version: 2
+updated: 2026-08-15
+model_id: PRESTO_policy_v2_complete
+selection_basis: selected_paper_analysis_chain
+status: active_paper_analysis_with_posthoc_policy_layer
+
+navigation:
+  workflow: WORKFLOW.md
+  artifact_map: WORKSPACE_MAP.md
+  report: RESULTS/06_REPORT/report.html
+  manuscript: ../MS/Tafel/Tafel_manuscript_v3.2_20260813.docx
+
+population:
+  records: 97
+  connected_groups: 80
+  outer_validation: 10_repeats_x_5_folds_connected_group_cv
+
+response:
+  type: posterior_soft_three_class
+  classes:
+    - low_60_side
+    - 120_side
+    - high_off
+  boundaries_mV_dec:
+    low_to_120: 84.8528137423857
+    120_to_high: 144.0
+
+components:
+  probability_engine:
+    path: RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine
+    artifact_tree_sha256: 257c7438545007a3eada169a8d2cdbcccb59a30c3b2f89803128001cf422c0db
+  policy_v2:
+    path: RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2
+    artifact_tree_sha256: 67005476961140e6d6b8a610b700c55863465f35953c426d5b9d698d4bb04f13
+    contract_sha256: 85694b3ff89b10458e56cf159fa8d2da2fa771948845469c8951a14a7ee93dcd
+
+data:
+  raw_formulation: Data/Data_0718.xlsx
+  raw_digitized_curves: Data/Data for refitting/Tafel_fitting_0703.xlsx
+  processed_canonical: Data/canonical_97_ir_compensation_corrected_v2_20260724
+  integrated_run: Ink_Tafel_Study/outputs/current_97_ir_compensation_corrected_v2_20260724
+  target_evidence: Tafel_refitting/outputs/20260723_bayesian_local_line_formal_target_v2
+
+interpretation:
+  individual_feature_summary: RESULTS/05_Feature_importance/feature_importance_summary.csv
+  primary_method: outer_test_stage_aware_permutation_reliance
+  response_shape_method: cross_fitted_ALE_for_two_continuous_formulation_inputs
+
+policy_selection:
+  role: posthoc_high_slope_action_layer
+  split_level_penalty_threshold_source: grouped_inner_oof_within_outer_training
+  global_utility: posterior_weighted_f0_5
+  repeat_aggregation: mean_score_minus_threshold_margin
+  global_rule_selected_after_outer_oof_inspection: true
+  reported_policy_metrics_are_conditional_on_selected_rule: true
+
+limitations:
+  independent_confirmation: false
+  scientifically_releasable_under_frozen_contract: false
+  note: Policy-v2 operating metrics are record-aggregated OOF development estimates conditional on the globally selected rule.

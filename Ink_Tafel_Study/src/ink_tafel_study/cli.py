@@ -12,12 +12,30 @@ import pandas as pd
 import yaml
 
 from .bibliography import fetch_crossref_bibliography_candidates
+from .cardinal_development import run_cardinal_development
+from .cardinal_inputs import assert_disjoint_cardinal_paths
+from .cardinal_workflow import run_cardinal_classification
 from .config import StudyConfig, load_config
 from .curation import curate_canonical_registry
 from .evaluate import EvaluationConfig, run_nested_evaluation
+from .feature_development import run_feature_development
+from .feature_association import run_feature_association
 from .figures import generate_figures
 from .interpretation import InterpretationConfig, build_interpretation_layer
 from .integrated_workflow import build_integrated_curation, build_integrated_targets
+from .performance_optimization import run_performance_optimization
+from .posterior_cardinal_classification import (
+    run_posterior_cardinal_classification,
+)
+from .posterior_cardinal_threeclass_optuna import (
+    resolve_threeclass_v4_result_root,
+    run_posterior_cardinal_threeclass_optuna,
+)
+from .posterior_cardinal_contiguous_threeclass import (
+    resolve_contiguous_threeclass_classic_result_root,
+    resolve_contiguous_threeclass_v4_result_root,
+    run_posterior_cardinal_contiguous_threeclass,
+)
 from .provenance import (
     TREE_HASH_ALGORITHM,
     artifact_manifest,
@@ -41,12 +59,8 @@ from .uncertainty import score_functional_target_draws
 
 
 ANALYSES = (
-    ("primary_2mA_alkaline", "b_refit_at_2mA_mV_dec", "alkaline"),
-    ("primary_2mA_all", "b_refit_at_2mA_mV_dec", "all"),
-    ("sensitivity_low_alkaline", "b_low_potential_mV_dec", "alkaline"),
-    ("sensitivity_low_all", "b_low_potential_mV_dec", "all"),
-    ("sensitivity_single_alkaline", "b_single_regime_mV_dec", "alkaline"),
-    ("sensitivity_single_all", "b_single_regime_mV_dec", "all"),
+    ("primary_bayesian_local_line_alkaline", "b_bayesian_local_line_mV_dec", "alkaline"),
+    ("sensitivity_bayesian_local_line_all", "b_bayesian_local_line_mV_dec", "all"),
 )
 
 ESTIMATED_PROPERTY_PANEL = "context_plus_property_proxy_4p_estimated"
@@ -65,14 +79,50 @@ SOURCE_BACKED_PROPERTY_PANEL = "context_plus_property_proxy_4p_source_backed"
 SOURCE_BACKED_PROPERTY_PANEL_ELIGIBLE_STATUS = "eligible_complete_case_only"
 
 
+def _positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("value must be a positive integer")
+    return parsed
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ink-tafel-study",
         description="Rebuild the auditable ink formulation–Tafel study v2.",
     )
-    parser.add_argument("stage", choices=("curate", "refit", "evaluate", "report", "all"))
+    parser.add_argument(
+        "stage",
+        choices=(
+            "curate",
+            "refit",
+            "evaluate",
+            "report",
+            "optimize",
+            "feature-develop",
+            "cardinal-classify",
+            "posterior-cardinal-classify",
+            "posterior-cardinal-threeclass-optuna",
+            "posterior-cardinal-contiguous-threeclass",
+            "cardinal-develop",
+            "feature-associate",
+            "all",
+        ),
+    )
     parser.add_argument("--config", type=Path)
     parser.add_argument("--run-dir", type=Path)
+    parser.add_argument(
+        "--source-run",
+        type=Path,
+        help=(
+            "Read-only formal source run for cardinal-classify, "
+            "posterior-cardinal-classify, "
+            "posterior-cardinal-threeclass-optuna, "
+            "posterior-cardinal-contiguous-threeclass, cardinal-develop, or "
+            "feature-associate; defaults to paths.active_source_run when "
+            "configured, otherwise Ink_Tafel_Study/outputs/current_97"
+        ),
+    )
     parser.add_argument("--smoke", action="store_true", help="Fast structural validation; not a scientific estimate")
     parser.add_argument(
         "--fetch-bibliography",
@@ -88,6 +138,22 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--bayes-limit", type=int)
     parser.add_argument("--target", choices=tuple(dict.fromkeys(item[1] for item in ANALYSES)))
     parser.add_argument("--scope", choices=("alkaline", "all"))
+    parser.add_argument(
+        "--n-jobs",
+        type=_positive_int,
+        default=1,
+        help="Parallel workers for independent ML stages",
+    )
+    parser.add_argument(
+        "--optuna-trials",
+        type=_positive_int,
+        help=(
+            "Smoke-only per-study Optuna trial override for "
+            "posterior-cardinal-threeclass-optuna or "
+            "posterior-cardinal-contiguous-threeclass; full runs use the "
+            "hash-bound contract budget"
+        ),
+    )
     return parser
 
 
@@ -97,16 +163,130 @@ def _output_root(config: StudyConfig) -> Path:
     return root
 
 
+def _active_source_run(config: StudyConfig) -> Path:
+    value_reader = getattr(config, "value", None)
+    configured = (
+        value_reader("paths.active_source_run")
+        if callable(value_reader)
+        else None
+    )
+    if configured is not None:
+        return config.resolve_path("active_source_run").resolve()
+    return (config.resolve_path("output_root") / "current_97").resolve()
+
+
+def _cardinal_source_run(
+    config: StudyConfig, args: argparse.Namespace
+) -> Path:
+    return (
+        args.source_run.expanduser().resolve()
+        if args.source_run is not None
+        else _active_source_run(config)
+    )
+
+
 def _resolve_run(config: StudyConfig, args: argparse.Namespace) -> Path:
+    independent_stages = {
+        "optimize",
+        "feature-develop",
+        "cardinal-classify",
+        "posterior-cardinal-classify",
+        "posterior-cardinal-threeclass-optuna",
+        "posterior-cardinal-contiguous-threeclass",
+        "cardinal-develop",
+        "feature-associate",
+    }
     if args.run_dir is not None:
         run = args.run_dir.expanduser().resolve()
-        if args.stage in {"curate", "all"}:
+        if args.stage in independent_stages:
+            if args.stage in {
+                "cardinal-classify",
+                "posterior-cardinal-classify",
+                "posterior-cardinal-threeclass-optuna",
+                "posterior-cardinal-contiguous-threeclass",
+                "cardinal-develop",
+                "feature-associate",
+            }:
+                source_run = _cardinal_source_run(config, args)
+                if not source_run.is_dir():
+                    raise FileNotFoundError(
+                        f"Formal cardinal source run does not exist: {source_run}"
+                    )
+                source_run, run = assert_disjoint_cardinal_paths(
+                    source_run, run
+                )
+                if args.stage == "posterior-cardinal-threeclass-optuna":
+                    _, run = assert_disjoint_cardinal_paths(
+                        resolve_threeclass_v4_result_root(config),
+                        run,
+                    )
+                if (
+                    args.stage
+                    == "posterior-cardinal-contiguous-threeclass"
+                ):
+                    _, run = assert_disjoint_cardinal_paths(
+                        resolve_contiguous_threeclass_v4_result_root(config),
+                        run,
+                    )
+                    _, run = assert_disjoint_cardinal_paths(
+                        resolve_contiguous_threeclass_classic_result_root(
+                            config
+                        ),
+                        run,
+                    )
+                if not args.smoke:
+                    workbook_root = (
+                        config.repository_root / "RESULTS" / "04_WORKBOOKS"
+                    ).resolve()
+                    if workbook_root not in run.parents:
+                        raise ValueError(
+                            "Full cardinal ML runs must be placed "
+                            f"under {workbook_root}"
+                        )
+            formal_run = _active_source_run(config)
+            if run == formal_run or formal_run in run.parents:
+                stage_label = f"independent {args.stage}"
+                raise ValueError(
+                    f"The {stage_label} stage cannot use or write inside the "
+                    f"registered formal run: {formal_run}"
+                )
+            if run.exists() and not run.is_dir():
+                raise NotADirectoryError(run)
+            if run.exists() and any(run.iterdir()):
+                stage_label = {
+                    "optimize": "Optimization",
+                    "feature-develop": "Feature-development",
+                    "cardinal-classify": "Cardinal-classification",
+                    "posterior-cardinal-classify": (
+                        "Posterior-cardinal-classification"
+                    ),
+                    "posterior-cardinal-threeclass-optuna": (
+                        "Posterior-cardinal-three-class Optuna"
+                    ),
+                    "posterior-cardinal-contiguous-threeclass": (
+                        "Posterior-cardinal contiguous three-class"
+                    ),
+                    "cardinal-develop": "Cardinal-development",
+                    "feature-associate": "Feature-association",
+                }[args.stage]
+                raise FileExistsError(
+                    f"{stage_label} run directories must be new or empty so stale smoke/full "
+                    f"artifacts cannot be mixed: {run}"
+                )
+            run.mkdir(parents=True, exist_ok=True)
+            (run / "provenance").mkdir(exist_ok=True)
+        elif args.stage in {"curate", "all"}:
             run.mkdir(parents=True, exist_ok=True)
             for name in ("data", "targets", "evaluation", "figures", "report", "provenance"):
                 (run / name).mkdir(exist_ok=True)
         elif not run.is_dir():
             raise FileNotFoundError(run)
         return run
+    if args.stage in independent_stages:
+        raise ValueError(
+            f"The independent {args.stage} stage requires --run-dir so it cannot overwrite "
+            "the active formal run"
+        )
     output_root = _output_root(config)
     if args.stage in {"curate", "all"}:
         run = create_run_dir(output_root)
@@ -118,7 +298,7 @@ def _resolve_run(config: StudyConfig, args: argparse.Namespace) -> Path:
 def _input_manifest(config: StudyConfig) -> dict[str, Any]:
     rows: dict[str, Any] = {}
     for name, value in config.section("paths").items():
-        if name == "output_root":
+        if name in {"output_root", "active_source_run"}:
             continue
         try:
             path = config.resolve_path(name)
@@ -142,7 +322,9 @@ def _input_manifest(config: StudyConfig) -> dict[str, Any]:
         raise TypeError("Configuration input_hashes.expected must be a mapping")
     expected = {str(name): str(value) for name, value in expected.items()}
     configured_inputs = {
-        name for name in config.section("paths") if name != "output_root"
+        name
+        for name in config.section("paths")
+        if name not in {"output_root", "active_source_run"}
     }
     missing_registrations = sorted(configured_inputs - set(expected))
     unexpected_registrations = sorted(set(expected) - configured_inputs)
@@ -190,7 +372,14 @@ def _input_manifest(config: StudyConfig) -> dict[str, Any]:
     return rows
 
 
-def _initialize_provenance(config: StudyConfig, run_dir: Path, *, smoke: bool) -> None:
+def _initialize_provenance(
+    config: StudyConfig,
+    run_dir: Path,
+    *,
+    smoke: bool,
+    scientific_conclusions_allowed: bool | None = None,
+    analysis_role: str | None = None,
+) -> None:
     provenance = run_dir / "provenance"
     provenance.mkdir(parents=True, exist_ok=True)
     resolved = dict(config.raw)
@@ -238,7 +427,12 @@ def _initialize_provenance(config: StudyConfig, run_dir: Path, *, smoke: bool) -
         provenance / "run_mode.json",
         {
             "smoke": smoke,
-            "scientific_conclusions_allowed": not smoke,
+            "scientific_conclusions_allowed": (
+                not smoke
+                if scientific_conclusions_allowed is None
+                else bool(scientific_conclusions_allowed)
+            ),
+            "analysis_role": analysis_role or "configured_stage_default",
             "registered_protocol": str(config.project_root / "docs" / "study_protocol.md"),
         },
     )
@@ -263,6 +457,50 @@ def _invalidate_completion_claims(run_dir: Path, requested_stage: str) -> None:
     """Remove stale downstream completion evidence before mutating a run."""
 
     (run_dir / "artifact_manifest.json").unlink(missing_ok=True)
+    if requested_stage == "optimize":
+        (run_dir / "provenance" / "stage_optimize.json").unlink(missing_ok=True)
+        return
+    if requested_stage == "feature-develop":
+        (run_dir / "provenance" / "stage_feature_develop.json").unlink(
+            missing_ok=True
+        )
+        return
+    if requested_stage == "cardinal-classify":
+        (
+            run_dir / "provenance" / "stage_cardinal_classify.json"
+        ).unlink(missing_ok=True)
+        return
+    if requested_stage == "posterior-cardinal-classify":
+        (
+            run_dir
+            / "provenance"
+            / "stage_posterior_cardinal_classify.json"
+        ).unlink(missing_ok=True)
+        return
+    if requested_stage == "posterior-cardinal-threeclass-optuna":
+        (
+            run_dir
+            / "provenance"
+            / "stage_posterior_cardinal_threeclass_optuna.json"
+        ).unlink(missing_ok=True)
+        return
+    if requested_stage == "posterior-cardinal-contiguous-threeclass":
+        (
+            run_dir
+            / "provenance"
+            / "stage_posterior_cardinal_contiguous_threeclass.json"
+        ).unlink(missing_ok=True)
+        return
+    if requested_stage == "cardinal-develop":
+        (
+            run_dir / "provenance" / "stage_cardinal_develop.json"
+        ).unlink(missing_ok=True)
+        return
+    if requested_stage == "feature-associate":
+        (
+            run_dir / "provenance" / "stage_feature_associate.json"
+        ).unlink(missing_ok=True)
+        return
     order = ("curate", "refit", "evaluate", "report")
     first = 0 if requested_stage == "all" else order.index(requested_stage)
     for stage in order[first:]:
@@ -281,17 +519,36 @@ def _require_formal_bayesian_approval(run_dir: Path, *, smoke: bool) -> None:
             "Target QA is missing; registered evaluation requires a complete target audit"
         )
     qa = json.loads(qa_path.read_text(encoding="utf-8"))
-    fit_eligible = int(qa.get("n_fit_eligible_curves", -1))
-    approved = int(qa.get("n_formal_nuts_ppc_approved", -1))
+    fit_eligible = int(
+        qa.get("primary_eligible_all_scopes", qa.get("n_fit_eligible_curves", -1))
+    )
+    approved = int(
+        qa.get("n_formal_ppc_approved", qa.get("n_formal_nuts_ppc_approved", -1))
+    )
     if fit_eligible < 0 or approved < 0:
         raise RuntimeError(
             "Target QA lacks formal Bayesian approval counts; rebuild the target audit"
         )
     if approved != fit_eligible:
         raise RuntimeError(
-            "Registered evaluation is blocked until selected-model NUTS and named PPC "
+            "Registered evaluation is blocked until calibrated Bayesian evidence and named PPC "
             f"review are complete for every fit-eligible curve ({approved}/{fit_eligible} approved). "
             "Use --smoke only for structural validation."
+        )
+    policy = qa.get("primary_target_policy", {})
+    target_name = qa.get("primary_target", policy.get("target_name"))
+    policy_is_current = bool(
+        target_name == "b_bayesian_local_line_mV_dec"
+        and (
+            policy.get("common_estimand") == "robust Bayesian local-linear apparent slope"
+            or policy.get("policy_id")
+            == "bayesian_local_line_eta015_strict_then_pava_fallback_v2"
+        )
+    )
+    if not policy_is_current:
+        raise RuntimeError(
+            "Registered evaluation is blocked because target QA predates the calibrated "
+            "Bayesian local-line primary-target policy; rebuild canonical evidence and refit"
         )
     if not bool(qa.get("formal_evaluation_ready", False)):
         blockers = qa.get("formal_evaluation_blockers", ["unspecified_target_provenance_gap"])
@@ -557,8 +814,10 @@ def _refit(config: StudyConfig, run_dir: Path, args: argparse.Namespace) -> None
     if config.value("curation.source_mode") == "canonical_97":
         if args.run_bayes:
             raise ValueError(
-                "All 97 canonical curve fits already pass sampler diagnostics; "
-                "only named PPC review is required, not resampling."
+                "All 97 Bayesian local-line targets already have calibrated "
+                "posterior draws; Records 23 and 74 use the registered "
+                "quantization-aware fallback. "
+                "Only named PPC review is required, not resampling."
             )
         outputs = build_integrated_targets(
             dataset_dir=config.resolve_path("canonical_dataset", must_exist=True),
@@ -812,29 +1071,25 @@ def _evaluate(config: StudyConfig, run_dir: Path, args: argparse.Namespace) -> N
             }
         )
 
-    primary_oof = run_dir / "evaluation" / "primary_2mA_alkaline" / "oof_aggregated.csv"
+    primary_oof = run_dir / "evaluation" / "primary_low_alkaline" / "oof_aggregated.csv"
     posterior_draws = (
-        run_dir / "targets" / "posterior_functional_draws_at_2mA.csv.gz"
+        run_dir / "targets" / "posterior_slope_draws.csv.gz"
     )
-    target_draws = (
-        posterior_draws
-        if not args.smoke and posterior_draws.is_file()
-        else run_dir / "targets" / "target_draws_at_2mA.csv.gz"
-    )
-    if primary_oof.is_file() and target_draws.is_file():
+    if not args.smoke and primary_oof.is_file() and posterior_draws.is_file():
         score_functional_target_draws(
             primary_oof,
-            target_draws,
+            posterior_draws,
             run_dir / "evaluation" / "target_uncertainty",
+            target_name="b_bayesian_local_line_mV_dec",
             max_draws=int(config.value("validation.target_draw_repetitions", 100)),
             random_seed=int(config.value("validation.seeds", [42])[0]),
         )
-    if not args.smoke and (not args.target or args.target == "b_refit_at_2mA_mV_dec") and (not args.scope or args.scope == "alkaline"):
+    if not args.smoke and (not args.target or args.target == "b_bayesian_local_line_mV_dec") and (not args.scope or args.scope == "alkaline"):
         run_historical_temporal_backtest(
             records,
             targets,
             run_dir / "evaluation" / "historical_2024plus_backtest",
-            target_name="b_refit_at_2mA_mV_dec",
+            target_name="b_bayesian_local_line_mV_dec",
             cutoff_year=int(config.value("scope.temporal_backtest_year_min", 2024)),
             inner_folds=int(config.value("validation.inner_folds", 4)),
             random_seed=int(config.value("validation.seeds", [42])[0]),
@@ -882,8 +1137,218 @@ def _report(config: StudyConfig, run_dir: Path, args: argparse.Namespace) -> Non
     )
 
 
+def _optimize(config: StudyConfig, run_dir: Path, args: argparse.Namespace) -> None:
+    settings = dict(config.section("performance_optimization"))
+    settings["expected_canonical_tree_sha256"] = config.value(
+        "input_hashes.expected.canonical_dataset"
+    )
+    result = run_performance_optimization(
+        run_dir,
+        project_root=config.repository_root,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        settings=settings,
+    )
+    _stage_status(
+        run_dir,
+        "optimize",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        result=result,
+    )
+
+
+def _feature_develop(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    result = run_feature_development(
+        config,
+        run_dir,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+    )
+    _stage_status(
+        run_dir,
+        "feature_develop",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        result=result,
+    )
+
+
+def _cardinal_classify(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    source_run = _cardinal_source_run(config, args)
+    result = run_cardinal_classification(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+    )
+    _stage_status(
+        run_dir,
+        "cardinal_classify",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        source_run=str(source_run),
+        result=result,
+    )
+
+
+def _cardinal_develop(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    source_run = _cardinal_source_run(config, args)
+    result = run_cardinal_development(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+    )
+    _stage_status(
+        run_dir,
+        "cardinal_develop",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        source_run=str(source_run),
+        result=result,
+    )
+
+
+def _posterior_cardinal_classify(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    if args.scope is not None:
+        raise ValueError(
+            "posterior-cardinal-classify is fixed to all 97 records; "
+            "do not pass --scope"
+        )
+    source_run = _cardinal_source_run(config, args)
+    result = run_posterior_cardinal_classification(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+    )
+    _stage_status(
+        run_dir,
+        "posterior_cardinal_classify",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        source_run=str(source_run),
+        result=result,
+    )
+
+
+def _posterior_cardinal_threeclass_optuna(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    if args.scope is not None:
+        raise ValueError(
+            "posterior-cardinal-threeclass-optuna is fixed to all 97 records; "
+            "do not pass --scope"
+        )
+    source_run = _cardinal_source_run(config, args)
+    result = run_posterior_cardinal_threeclass_optuna(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        optuna_trials=args.optuna_trials,
+    )
+    _stage_status(
+        run_dir,
+        "posterior_cardinal_threeclass_optuna",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        optuna_trials=args.optuna_trials,
+        source_run=str(source_run),
+        result=result,
+    )
+
+
+def _posterior_cardinal_contiguous_threeclass(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    if args.scope is not None:
+        raise ValueError(
+            "posterior-cardinal-contiguous-threeclass is fixed to all 97 "
+            "records; do not pass --scope"
+        )
+    source_run = _cardinal_source_run(config, args)
+    result = run_posterior_cardinal_contiguous_threeclass(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        optuna_trials=args.optuna_trials,
+    )
+    _stage_status(
+        run_dir,
+        "posterior_cardinal_contiguous_threeclass",
+        "complete_smoke" if args.smoke else "complete_exploratory",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        optuna_trials=args.optuna_trials,
+        source_run=str(source_run),
+        result=result,
+    )
+
+
+def _feature_associate(
+    config: StudyConfig, run_dir: Path, args: argparse.Namespace
+) -> None:
+    if args.scope is not None:
+        raise ValueError(
+            "feature-associate is fixed to all 97 records; do not pass "
+            "--scope"
+        )
+    source_run = _cardinal_source_run(config, args)
+    result = run_feature_association(
+        config,
+        run_dir,
+        source_run=source_run,
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+    )
+    _stage_status(
+        run_dir,
+        "feature_associate",
+        "complete_smoke" if args.smoke else "complete",
+        smoke=bool(args.smoke),
+        n_jobs=int(args.n_jobs),
+        source_run=str(source_run),
+        result=result,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if (
+        args.stage
+        in {
+            "feature-associate",
+            "posterior-cardinal-classify",
+            "posterior-cardinal-threeclass-optuna",
+            "posterior-cardinal-contiguous-threeclass",
+        }
+        and args.scope is not None
+    ):
+        raise ValueError(
+            f"{args.stage} is fixed to all 97 records; do not pass --scope"
+        )
     config = load_config(args.config)
     run_dir = _resolve_run(config, args)
     effective_smoke = bool(
@@ -892,7 +1357,24 @@ def main(argv: list[str] | None = None) -> int:
     _invalidate_completion_claims(run_dir, args.stage)
     active_stage: str | None = None
     try:
-        _initialize_provenance(config, run_dir, smoke=effective_smoke)
+        is_threeclass_exploration = args.stage in {
+            "posterior-cardinal-threeclass-optuna",
+            "posterior-cardinal-contiguous-threeclass",
+        }
+        if is_threeclass_exploration:
+            _initialize_provenance(
+                config,
+                run_dir,
+                smoke=effective_smoke,
+                scientific_conclusions_allowed=False,
+                analysis_role="posthoc_exploratory_sensitivity",
+            )
+        else:
+            _initialize_provenance(
+                config,
+                run_dir,
+                smoke=effective_smoke,
+            )
         if args.stage in {"curate", "all"}:
             active_stage = "curate"
             _curate(config, run_dir, args)
@@ -905,6 +1387,32 @@ def main(argv: list[str] | None = None) -> int:
         if args.stage in {"report", "all"}:
             active_stage = "report"
             _report(config, run_dir, args)
+        if args.stage == "optimize":
+            active_stage = "optimize"
+            _optimize(config, run_dir, args)
+        if args.stage == "feature-develop":
+            active_stage = "feature_develop"
+            _feature_develop(config, run_dir, args)
+        if args.stage == "cardinal-classify":
+            active_stage = "cardinal_classify"
+            _cardinal_classify(config, run_dir, args)
+        if args.stage == "posterior-cardinal-classify":
+            active_stage = "posterior_cardinal_classify"
+            _posterior_cardinal_classify(config, run_dir, args)
+        if args.stage == "posterior-cardinal-threeclass-optuna":
+            active_stage = "posterior_cardinal_threeclass_optuna"
+            _posterior_cardinal_threeclass_optuna(config, run_dir, args)
+        if args.stage == "posterior-cardinal-contiguous-threeclass":
+            active_stage = "posterior_cardinal_contiguous_threeclass"
+            _posterior_cardinal_contiguous_threeclass(
+                config, run_dir, args
+            )
+        if args.stage == "cardinal-develop":
+            active_stage = "cardinal_develop"
+            _cardinal_develop(config, run_dir, args)
+        if args.stage == "feature-associate":
+            active_stage = "feature_associate"
+            _feature_associate(config, run_dir, args)
         if args.stage == "all":
             _stage_status(
                 run_dir,
@@ -913,7 +1421,18 @@ def main(argv: list[str] | None = None) -> int:
                 smoke=effective_smoke,
                 completed_stages=["curate", "refit", "evaluate", "report"],
             )
-        if args.stage in {"report", "all"}:
+        if args.stage in {
+            "report",
+            "optimize",
+            "feature-develop",
+            "cardinal-classify",
+            "posterior-cardinal-classify",
+            "posterior-cardinal-threeclass-optuna",
+            "posterior-cardinal-contiguous-threeclass",
+            "cardinal-develop",
+            "feature-associate",
+            "all",
+        }:
             manifest_path = run_dir / "artifact_manifest.json"
             write_json(manifest_path, artifact_manifest(run_dir))
             verification = verify_artifact_manifest(run_dir, manifest_path)
@@ -921,7 +1440,23 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError(f"Artifact manifest verification failed: {verification}")
     except Exception as error:
         (run_dir / "artifact_manifest.json").unlink(missing_ok=True)
-        failed_stage = active_stage or args.stage
+        failed_stage = active_stage or (
+            "feature_develop"
+            if args.stage == "feature-develop"
+            else "cardinal_classify"
+            if args.stage == "cardinal-classify"
+            else "posterior_cardinal_classify"
+            if args.stage == "posterior-cardinal-classify"
+            else "posterior_cardinal_threeclass_optuna"
+            if args.stage == "posterior-cardinal-threeclass-optuna"
+            else "posterior_cardinal_contiguous_threeclass"
+            if args.stage == "posterior-cardinal-contiguous-threeclass"
+            else "cardinal_develop"
+            if args.stage == "cardinal-develop"
+            else "feature_associate"
+            if args.stage == "feature-associate"
+            else args.stage
+        )
         _stage_status(run_dir, failed_stage, "failed", error=repr(error))
         if args.stage == "all":
             _stage_status(

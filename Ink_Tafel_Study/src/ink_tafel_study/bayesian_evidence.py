@@ -26,6 +26,7 @@ EVIDENCE_SUFFIXES = {
     "ppc_plot": "_posterior_predictive.png",
     "netcdf": ".nc",
     "functional_draws": "_functional_targets_2mA.csv.gz",
+    "slope_draws": "_posterior_slope_draws.csv.gz",
 }
 
 REVIEW_COLUMNS = [
@@ -37,6 +38,7 @@ REVIEW_COLUMNS = [
     "netcdf_sha256",
     "posterior_summary_sha256",
     "ppc_plot_sha256",
+    "slope_draws_sha256",
     "functional_draws_sha256",
     "ppc_approved",
     "ppc_reviewer",
@@ -97,6 +99,107 @@ def _posterior_slope_stats(path: Path, model_name: str) -> dict[str, Any]:
         "posterior_slope_interval_high_mV_dec": (
             _summary_stat(path, variable, high_column) if high_column else np.nan
         ),
+    }
+
+
+def _posterior_slope_draw_stats(
+    path: Path,
+    *,
+    diagnostics: dict[str, Any],
+    diagnostics_sha256: str,
+    netcdf_sha256: str,
+) -> dict[str, Any]:
+    defaults = {
+        "slope_draws_artifact_valid": False,
+        "slope_draws_validation": "missing_posterior_slope_draws",
+        "posterior_slope_total_draws": 0,
+        "posterior_slope_eligible_draws": 0,
+        "posterior_slope_median_mV_dec": np.nan,
+        "posterior_slope_draw_mean_mV_dec": np.nan,
+        "posterior_slope_draw_hdi_low_mV_dec": np.nan,
+        "posterior_slope_draw_hdi_high_mV_dec": np.nan,
+    }
+    if not path.is_file():
+        return defaults
+    try:
+        frame = pd.read_csv(path)
+    except Exception as error:  # pragma: no cover - defensive corruption path
+        return {**defaults, "slope_draws_validation": f"unreadable:{type(error).__name__}"}
+    required = {
+        "slope_schema_version",
+        "curve_id",
+        "model_name",
+        "chain",
+        "draw",
+        "posterior_draw_index",
+        "target_name",
+        "primary_slope_mV_dec",
+        "eligible",
+        "branch_semantics",
+        "posterior_source_variable",
+        "evidence_id",
+        "source_netcdf_sha256",
+        "source_diagnostics_sha256",
+    }
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        return {**defaults, "slope_draws_validation": f"missing_columns:{'|'.join(missing)}"}
+    expected_draws = int(diagnostics.get("draws_per_chain", 0) or 0) * int(
+        diagnostics.get("chains", 0) or 0
+    )
+    curve_id = str(diagnostics.get("curve_id", ""))
+    model_name = str(diagnostics.get("model_name", ""))
+    evidence_id = path.name.removesuffix("_posterior_slope_draws.csv.gz")
+    eligible = frame["eligible"].map(_as_bool)
+    slopes = pd.to_numeric(frame["primary_slope_mV_dec"], errors="coerce")
+    expected_variable = (
+        "slope_low_mV_dec"
+        if model_name in {"two_regime_plateau", "two_regime_background_plateau"}
+        else "slope_mV_dec"
+    )
+    valid = bool(
+        len(frame) == expected_draws
+        and expected_draws > 0
+        and not frame.duplicated(["chain", "draw"]).any()
+        and frame["slope_schema_version"].astype(str).eq(
+            "posterior-branch-slope-v1"
+        ).all()
+        and frame["curve_id"].astype(str).eq(curve_id).all()
+        and frame["model_name"].astype(str).eq(model_name).all()
+        and frame["target_name"].astype(str).eq(
+            "b_low_potential_mV_dec"
+        ).all()
+        and frame["posterior_source_variable"].astype(str).eq(
+            expected_variable
+        ).all()
+        and frame["evidence_id"].astype(str).eq(evidence_id).all()
+        and frame["source_netcdf_sha256"].astype(str).eq(netcdf_sha256).all()
+        and frame["source_diagnostics_sha256"].astype(str).eq(
+            diagnostics_sha256
+        ).all()
+        and eligible.all()
+        and np.isfinite(slopes).all()
+        and (slopes > 0).all()
+    )
+    values = slopes.loc[eligible & np.isfinite(slopes) & (slopes > 0)].to_numpy()
+    low, high = _empirical_hdi(values)
+    return {
+        "slope_draws_artifact_valid": valid,
+        "slope_draws_validation": (
+            "chain_draw_synchronous_hash_bound_low_potential_branch"
+            if valid
+            else "posterior_slope_draw_contract_failed"
+        ),
+        "posterior_slope_total_draws": int(len(frame)),
+        "posterior_slope_eligible_draws": int(len(values)),
+        "posterior_slope_median_mV_dec": (
+            float(np.median(values)) if len(values) else np.nan
+        ),
+        "posterior_slope_draw_mean_mV_dec": (
+            float(np.mean(values)) if len(values) else np.nan
+        ),
+        "posterior_slope_draw_hdi_low_mV_dec": low,
+        "posterior_slope_draw_hdi_high_mV_dec": high,
     }
 
 
@@ -246,8 +349,9 @@ def discover_bayesian_evidence(
     ``formal_sampling_candidate`` is deliberately strict.  It requires the
     current deterministic artifact/workflow hashes, the selected-model
     provenance flags written by ``Tafel_refitting``, four-chain production
-    sampling, and every required companion artifact, including the functional
-    target draws.  Smoke draws remain useful for plumbing
+    sampling, and every required companion artifact, including the registered
+    branch-slope draws.  The exact-2 mA functional sidecar is audit-only and
+    does not gate formal slope evidence.  Smoke draws remain useful for plumbing
     checks but can never satisfy this flag.
     """
 
@@ -292,8 +396,18 @@ def discover_bayesian_evidence(
                 "functional_draws": (
                     directory / f"{evidence_id}_functional_targets_2mA.csv.gz"
                 ),
+                "slope_draws": (
+                    directory / f"{evidence_id}_posterior_slope_draws.csv.gz"
+                ),
             }
-            companion_complete = all(path.is_file() for path in companions.values())
+            required_companions = {
+                name: path
+                for name, path in companions.items()
+                if name != "functional_draws"
+            }
+            companion_complete = all(
+                path.is_file() for path in required_companions.values()
+            )
             companion_hashes = {
                 name: sha256_file(path) if path.is_file() else ""
                 for name, path in companions.items()
@@ -328,6 +442,12 @@ def discover_bayesian_evidence(
                 diagnostics_sha256=companion_hashes["diagnostics"],
                 netcdf_sha256=companion_hashes["netcdf"],
             )
+            slope_draw_stats = _posterior_slope_draw_stats(
+                companions["slope_draws"],
+                diagnostics=diagnostics,
+                diagnostics_sha256=companion_hashes["diagnostics"],
+                netcdf_sha256=companion_hashes["netcdf"],
+            )
             row: dict[str, Any] = {
                 "curve_id": str(diagnostics.get("curve_id", "")),
                 "model_name": model_name,
@@ -353,7 +473,7 @@ def discover_bayesian_evidence(
                 "formal_confirmation_provenance_eligible": provenance_eligible,
                 "formal_sampling_candidate": bool(
                     companion_complete
-                    and functional_stats["functional_target_artifact_valid"]
+                    and slope_draw_stats["slope_draws_artifact_valid"]
                     and artifacts_match
                     and workflow_match
                     and production_depth
@@ -366,6 +486,7 @@ def discover_bayesian_evidence(
                 row[f"{name}_path"] = str(path.resolve()) if path.is_file() else ""
                 row[f"{name}_sha256"] = companion_hashes[name]
             row.update(_posterior_slope_stats(summary_path, model_name))
+            row.update(slope_draw_stats)
             row.update(functional_stats)
             rows.append(row)
 
@@ -396,6 +517,7 @@ def _blank_review_row(item: dict[str, Any]) -> dict[str, Any]:
         "netcdf_sha256": item.get("netcdf_sha256", ""),
         "posterior_summary_sha256": item.get("posterior_summary_sha256", ""),
         "ppc_plot_sha256": item.get("ppc_plot_sha256", ""),
+        "slope_draws_sha256": item.get("slope_draws_sha256", ""),
         "functional_draws_sha256": item.get("functional_draws_sha256", ""),
         "ppc_approved": "",
         "ppc_reviewer": "",
@@ -434,6 +556,7 @@ def sync_manual_ppc_review(
         "netcdf_sha256",
         "posterior_summary_sha256",
         "ppc_plot_sha256",
+        "slope_draws_sha256",
         "functional_draws_sha256",
     ]
     for item in formal.to_dict("records"):
@@ -478,7 +601,7 @@ def validate_bound_ppc_review(
         "netcdf_sha256",
         "posterior_summary_sha256",
         "ppc_plot_sha256",
-        "functional_draws_sha256",
+        "slope_draws_sha256",
     ):
         if not review.get(column) or review.get(column) != evidence.get(column):
             return False, f"review_{column}_mismatch"

@@ -1,26 +1,15 @@
-# Bayesian posterior-predictive review
+# Bayesian local-line PPC review
 
-`ready/` contains exactly 97 self-contained PPC images, one for each canonical
-record. All selected NUTS fits pass the sampler gates.
+This is the only active PPC package. It contains 97 regional diagnostics for
+`b_bayesian_local_line_mV_dec`. Mo completed the named visual review on
+2026-07-23 and approved all 97/97 PPCs. Records 23 and 74 use the registered
+quantization-aware PAVA fallback after the strict observed-progression
+selector finds no supported window.
 
-Image filenames use the canonical record first and the immutable evidence
-curve second:
-
-```text
-record_NNN__curve_<curve_id>__posterior_predictive.png
-```
-
-For example, Record 42 is `record_042__curve_sr042_v1__...` and Record 43 is
-`record_043__curve_sr042_v2__...`. The curve ID is deliberately retained
-because it is hash-bound to the Bayesian evidence; it is not the record ID.
-
-Review every image, then edit only these columns in `ppc_review.csv`:
-
-- `ppc_approved`
-- `ppc_reviewer`
-- `ppc_review_date`
-- `ppc_review_note`
-
-Use a named human reviewer and an ISO-8601 date. `PPC_SELECTION.csv` binds each
-image to its evidence ID, sampling attempt, diagnostics, and SHA256. Sampler
-diagnostics do not replace visual PPC approval.
+The fitted line is a robust Bayesian local-linear apparent Tafel slope. Shaded
+window-boundary bands and the posterior interval include the 16-replicate
+coordinate/window-selection mixture. The fallback fits the same Bayesian
+local-line estimand; it does not substitute a selected-model or Equation-2
+value. The current decisions were entered for this evidence package and were
+not transferred from an older target. Future manual changes remain restricted
+to `ppc_approved`, `ppc_reviewer`, `ppc_review_date`, and `ppc_review_note`.

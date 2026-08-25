@@ -1,0 +1,256 @@
+contract_id: posterior_cardinal_presto_panel_d_action_development_v1
+contract_version: 1.0.0
+status: final_posthoc_panel_d_accuracy_action_development_frozen_before_run
+frozen_date: 2026-08-21
+stage: posterior-cardinal-presto-panel-d-action-development-v1
+
+scientific_scope:
+  analysis_role: final_posthoc_panel_d_action_layer_accuracy_development
+  population: all97
+  expected_records: 97
+  expected_connected_groups: 80
+  one_ml_row_per_record: true
+  posterior_draws_expanded_as_samples: false
+  class_rows_expanded_as_samples: false
+  independent_confirmation: false
+  scientifically_releasable: false
+  may_replace_active_model: false
+  may_modify_active_probability_engine: false
+  may_modify_active_high_policy: false
+  feature_claim_allowed: false
+  causal_claim_allowed: false
+  mechanistic_claim_allowed: false
+
+immutable_parents:
+  active_probability:
+    expected_artifact_tree_sha256: 257c7438545007a3eada169a8d2cdbcccb59a30c3b2f89803128001cf422c0db
+    required_files:
+      inputs/records.csv: b51da12097f24c4efcc93096a12f37c8728d7487e17805f488243513389664c5
+      registry/contiguous_three_class_soft_labels.csv: 7d7ddbf7014a480eee78ccd8353ae2f1894e6eb295ce4b20b69430f66799695d
+      folds/outer_split_manifest.csv: 5fff88517bbbc644e7306264f7f3bb866dd1d21cfcbec0af0e230047f047d330
+      folds/inner_split_manifest.csv: 603e5daa6432cd8115a6c461004b6774838ef770ddacb3afb4f91ebd8db7fc2f
+      analyses/oof_probabilities.csv: cb86ad03e463e640fd20fe9b62eab47aa2759fa20203880e8682aa853c849ee3
+      analyses/presto_inner_oof_candidates.csv: 4c8301b3a70723324a8206d9df7add91e0c619a07f6d0bde8d53669e4e9fabc7
+  active_policy:
+    expected_artifact_tree_sha256: 67005476961140e6d6b8a610b700c55863465f35953c426d5b9d698d4bb04f13
+    required_files:
+      inputs/parent_presto_inner_oof_candidates.csv: 4c8301b3a70723324a8206d9df7add91e0c619a07f6d0bde8d53669e4e9fabc7
+      analyses/outer_selections.csv: aabe1c89c7a58ecdcda491097d2ba7fa2cb0ab1aa0b98ee2bc8e28d5916df8b0
+      analyses/policy_oof_decisions.csv: f7889304fb07a58c42972d78527931d34caf6bf108cb78b266c2f4a75cd408ca
+      analyses/policy_record_aggregated.csv: fd1ba7f0a0eaf7ba563aca6e1f65fabd49f9cb5712271aedfd5e4aa833b103c7
+      analyses/policy_aggregate_metrics.csv: 33193dbf690235b46664eece313facc2189da5be57936b1d7b9c960334259d11
+  accuracy_development:
+    contract_id: posterior_cardinal_presto_accuracy_development_v1
+    contract_sha256: ba9f5f50939c576482020c469ddc78def60bb228e7b7a5e845a73cd04778afae
+    expected_artifact_tree_sha256: 56a2d5c53ba6b2f46cabc551d92a53593c3b50cae13ea154dcb35caee6442c47
+    required_files:
+      analyses/inner_candidate_oof.csv: 6922074cd50c7140af98e4ca39143ee69010a7f575c2cb0bc892b4c3182462f3
+      analyses/oof_probabilities.csv: 1d0a17c855721227c8aad37fdd7ab887b3ed6633f9741adfc937c8798bcae797
+      analyses/C2_scale_inner_metrics.csv: bdcbf454578453d02f411526b5bfe8f1a53ea1d16034d94bbabc63293f555ec7
+      analyses/outer_selections.csv: 6765a743cf0b00dd777e511ad6d044042f987fbb65d8e529c2e6e7017b6fd4c8
+      inputs/policy_parent_oof.csv: f7889304fb07a58c42972d78527931d34caf6bf108cb78b266c2f4a75cd408ca
+      folds/outer_split_manifest.csv: 5fff88517bbbc644e7306264f7f3bb866dd1d21cfcbec0af0e230047f047d330
+      folds/inner_split_manifest.csv: 603e5daa6432cd8115a6c461004b6774838ef770ddacb3afb4f91ebd8db7fc2f
+      registry/contract_snapshot.yaml: ba9f5f50939c576482020c469ddc78def60bb228e7b7a5e845a73cd04778afae
+  access: read_only
+  output_must_be_new_empty_and_disjoint_from_all_parents: true
+  all_parent_hashes_rechecked_before_and_after_run: true
+
+label_scheme:
+  supervised_class_order: [low_60_side, 120_side, high_off]
+  soft_label_columns: [q_low_60_side, q_120_side, q_high_off]
+  posterior_modal_labels_used_for_inner_selection: false
+  posterior_modal_labels_used_only_for_final_descriptive_metrics: true
+
+validation:
+  outer_manifest_reused_exactly: true
+  outer_repeats: 10
+  outer_folds: 5
+  inner_manifest_reused_exactly: true
+  inner_folds: 4
+  grouping: publication_verified_laboratory_recipe_hash_connected_components
+  outer_test_used_for_alpha_or_grid_selection: false
+  fold_equal_inner_weights: true
+  aggregate_repeated_oof_by_record_before_inference: true
+
+frozen_probability_layer:
+  source_model: H0C0
+  source: immutable_active_probability_parent
+  probability_refit_or_recalibration: forbidden
+  probability_vectors_must_match_active_parent_exactly: true
+  probability_metrics_must_match_active_parent_exactly: true
+  blended_margin_is_not_a_probability_vector: true
+  probability_claim_from_this_run: none
+
+frozen_high_action:
+  source_policy: presto_policy_only_soft_f05_mean_margin_v2
+  high_score_refit_or_reselection: forbidden
+  high_threshold_refit_or_reselection: forbidden
+  inner_high_margin_reconstruction:
+    score_source: active_policy_parent_inner_candidate_at_inherited_selected_penalty
+    threshold_source: active_policy_parent_outer_selection_for_same_outer_split
+    formula: p_high_off_minus_selected_high_threshold
+    reads_outer_test_labels: false
+  outer_high_margin_source: active_policy_parent_policy_oof_decisions
+  record_high_rule: mean_inherited_raw_high_margin_at_or_above_zero
+  expected_record_high_alerts: 6
+  candidate_high_decisions_must_match_active_rowwise: true
+  candidate_record_high_alerts_must_match_active_rowwise: true
+
+conditional_action_development:
+  probability_sources:
+    C0: H0C0
+    C2: H0C2
+  C2_source: immutable_accuracy_development_parent
+  C2_feature_prior_scale_refit_or_reselection: forbidden
+  C2_role: boundary_ranking_signal_only
+  C2_probability_model_promotion: forbidden
+  margin_definition:
+    C0: p_120_side_minus_p_low_60_side_from_H0C0
+    C2: p_120_side_minus_p_low_60_side_from_H0C2
+    blend: one_minus_alpha_times_C0_margin_plus_alpha_times_C2_margin
+  alpha_grid: [0.0, 0.05, 0.10, 0.15]
+  alpha_zero_role: exact_active_non_high_action_comparator
+  intermediate_if_blended_margin_strictly_above_zero: true
+  otherwise: low_60_side
+  alpha_zero_must_exactly_reproduce_active_policy: true
+  fixed_nonzero_alpha_outer_oof_winner_selection: forbidden
+  alpha_grid_expansion_after_outer_oof: forbidden
+
+inner_alpha_selection:
+  scope: grouped_inner_oof_within_each_outer_training_split
+  high_action: inherited_and_constant_across_alpha
+  primary: fold_equal_posterior_expected_hard_accuracy
+  eligibility_guardrails_relative_to_alpha_zero:
+    fold_equal_soft_balanced_accuracy_at_or_above_alpha_zero: true
+    fold_equal_soft_intermediate_recall_at_or_above_alpha_zero: true
+    comparison_tolerance: 0.000000000001
+    alpha_zero_is_always_eligible: true
+  tiebreaks:
+    - higher_fold_equal_soft_balanced_accuracy
+    - higher_fold_equal_soft_intermediate_recall
+    - smaller_alpha
+  hard_or_modal_labels_used: false
+  outer_test_rows_or_metrics_used: false
+  selected_alpha_unique_per_outer_split: true
+
+outer_action_evaluation:
+  comparator: alpha_zero_active_action
+  candidate: nested_selected_alpha_action
+  apply_split_selected_alpha_to_outer_test_once: true
+  record_aggregation:
+    high: mean_inherited_raw_high_margin_at_or_above_zero
+    intermediate_if_not_high: mean_split_selected_blended_conditional_margin_strictly_above_zero
+    otherwise: low_60_side
+  fixed_alpha_outer_metrics_may_select_winner: false
+  selected_alpha_may_be_changed_after_outer_oof: false
+
+metrics:
+  primary:
+    - posterior_modal_correct_count
+    - posterior_modal_accuracy
+  guardrails:
+    - posterior_modal_balanced_accuracy
+    - posterior_modal_macro_f1
+    - posterior_modal_intermediate_recall
+    - posterior_expected_hard_accuracy
+  frozen_high_parity:
+    - record_high_decision_vector
+    - modal_high_recall
+    - modal_high_precision
+    - modal_high_false_positive_rate
+  frozen_probability_parity:
+    - probability_vector
+    - full_coverage_three_class_soft_log_loss
+    - multiclass_brier
+  probability_action_metrics_reported_separately: true
+
+stopping_rules:
+  baseline:
+    posterior_modal_correct_count: 72
+    posterior_modal_accuracy: 0.7422680412371134
+    posterior_modal_balanced_accuracy: 0.5777083333333334
+    posterior_modal_macro_f1: 0.6025132275132276
+    posterior_modal_intermediate_recall: 0.28
+    posterior_expected_hard_accuracy: 0.7061288659793815
+    record_high_alert_count: 6
+    modal_high_recall: 0.5
+    modal_high_precision: 0.6666666666666666
+    modal_high_false_positive_rate: 0.0224719101123595
+  numerical_development_pass:
+    floating_comparison_tolerance: 0.000000000001
+    posterior_modal_correct_count_at_or_above: 73
+    posterior_modal_accuracy_at_or_above: 0.7525773195876289
+    posterior_modal_balanced_accuracy_at_or_above: 0.5777083333333334
+    posterior_modal_macro_f1_at_or_above: 0.6025132275132276
+    posterior_modal_intermediate_recall_at_or_above: 0.28
+    posterior_expected_hard_accuracy_at_or_above: 0.7061288659793815
+    record_high_alert_count_equal: 6
+    active_high_decisions_exact_rowwise: true
+    active_high_metrics_exact: true
+    active_probability_vectors_exact: true
+    active_probability_metrics_exact: true
+  bootstrap_supported_development_gain:
+    contrast: nested_selected_alpha_action_minus_alpha_zero_active_action
+    metric: delta_posterior_modal_accuracy
+    paired_connected_group_bootstrap_ci95_low_strictly_above: 0.0
+  disposition:
+    numerical_pass_false: stop_and_retain_active
+    numerical_pass_true_bootstrap_pass_false: weak_posthoc_signal_no_active_update
+    numerical_pass_true_bootstrap_pass_true: development_candidate_requires_independent_validation
+    active_model_promotion_from_this_run: forbidden
+    run_complete_regardless_of_outcome: true
+    further_threshold_feature_or_model_search_on_same_97_records: forbidden
+
+connected_group_inference:
+  bootstrap_repetitions: 2000
+  smoke_bootstrap_repetitions: 100
+  bootstrap_seed: 20260821
+  unit: connected_group
+  aggregate_repeated_oof_before_resampling: true
+  paired_comparator: alpha_zero_active_action
+
+required_outputs:
+  - alpha_registry
+  - inner_alpha_predictions
+  - inner_alpha_metrics_and_guardrails
+  - outer_alpha_selections
+  - outer_test_action_predictions
+  - record_aggregated_actions
+  - active_candidate_metric_comparison
+  - class_recall_and_confusion
+  - paired_connected_group_bootstrap
+  - high_and_probability_parity_audits
+  - stopping_rule_receipt
+  - analysis_qa
+  - artifact_manifest
+
+execution:
+  cli_requires_explicit_probability_parent: true
+  cli_requires_explicit_policy_parent: true
+  cli_requires_explicit_accuracy_development_parent: true
+  cli_requires_new_run_dir: true
+  cli_requires_n_jobs: true
+  optional_smoke: true
+  n_jobs_core_csv_parity_required: [1, 2]
+  full_manifest_must_pass: true
+  current_model_pointer_must_not_change: true
+  manuscript_must_not_change: true
+  existing_results_must_not_change: true
+
+development_boundary:
+  action_family_proposed_after_reviewing_closed_outer_oof: true
+  alpha_grid_proposed_after_reviewing_closed_outer_oof: true
+  nested_cv_does_not_remove_global_postselection: true
+  bootstrap_is_conditional_on_this_frozen_posthoc_rule: true
+  independent_confirmation_requires_future_precommitted_data: true
+  result_is_development_evidence_only: true
+  this_is_the_final_same_dataset_action_search: true
+
+smoke_mode:
+  outer_repeats: 1
+  outer_folds: 5
+  stopping_rule_evaluation: disabled
+  exact_row_level_parent_parity_on_included_repeat: true
+  same_core_output_schema_as_full_run: true
+  scientifically_releasable: false

@@ -18,8 +18,7 @@ from ink_tafel_study.models import make_model_spec
 
 
 TARGETS = (
-    "b_refit_at_2mA_mV_dec",
-    "b_low_potential_mV_dec",
+    "b_bayesian_local_line_mV_dec",
     "b_single_regime_mV_dec",
 )
 MODELS = ("bayesian_ridge", "gower_knn", "extra_trees")
@@ -234,6 +233,31 @@ def test_stability_gate_requires_verified_labs_and_never_invents_counterfactuals
     )
     assert unverified_status["n_blocks_passing_all_stability_dimensions"] == 0
     assert unverified_stability.loc[0, "lab_status"] == "not_estimable_unverified_lab_metadata"
+
+
+def test_interpretation_normalizes_numeric_record_ids_loaded_from_csv(tmp_path: Path) -> None:
+    evaluation = tmp_path / "evaluation"
+    records = _write_synthetic_interpretation_run(evaluation, verified_labs=True)
+    records["record_id"] = records["record_id"].str.removeprefix("r")
+    for effects_path in evaluation.glob("analysis_*/outer_test_block_effects.csv"):
+        effects = pd.read_csv(effects_path)
+        effects["record_id"] = effects["record_id"].astype(str).str.removeprefix("r").astype(int)
+        effects.to_csv(effects_path, index=False)
+
+    status = build_interpretation_layer(
+        evaluation,
+        records,
+        config=InterpretationConfig(
+            permutation_repeats=1,
+            minimum_outer_splits_per_cell=2,
+            minimum_records_per_stratum=2,
+            minimum_strata=2,
+        ),
+    )
+
+    assert status["importance_artifact_audit"]["status"] == (
+        "pass_complete_outer_test_posthoc_grid"
+    )
 
 
 def test_stability_uses_only_registered_importance_panel(tmp_path: Path) -> None:

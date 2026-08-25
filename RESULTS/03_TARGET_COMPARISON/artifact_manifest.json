@@ -1,0 +1,37 @@
+{
+  "created_at_utc": "2026-07-30T00:00:00+00:00",
+  "publication_policy": "png_only_active_results",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "4d3ee745e5f29b15ea5dbcd2f19e828f61b283dfa9cffd123d49354e8dd8d502",
+      "size_bytes": 806
+    },
+    {
+      "path": "bayesian_local_line_tafel_slope_kde.png",
+      "sha256": "3ab5ed95f68063430d8de2af147ec22d59c5e3e2dcc3ff0e5d073b39b392afc4",
+      "size_bytes": 152989
+    },
+    {
+      "path": "bayesian_local_line_target.csv",
+      "sha256": "f7ba5a01793af2ea1f301d68a8f88b205daf464f86596b7d10de1205d30c7d3e",
+      "size_bytes": 63362
+    },
+    {
+      "path": "bayesian_local_line_vs_literature.csv",
+      "sha256": "74baf217786d0c040c94b88dd4287b93a7205af9336da5e72f85aa4fd4df4519",
+      "size_bytes": 6933
+    },
+    {
+      "path": "bayesian_local_line_vs_literature.png",
+      "sha256": "ba09a92f8863861f92a142d99705e4012455b5d0dc16f237edab68f6a80a1bb0",
+      "size_bytes": 216361
+    },
+    {
+      "path": "summary.json",
+      "sha256": "0ccb1f17da3fb4febc9d024912a336ddc458f317b2baa802c0e6c7d1b62198da",
+      "size_bytes": 566
+    }
+  ],
+  "target_name": "b_bayesian_local_line_mV_dec"
+}

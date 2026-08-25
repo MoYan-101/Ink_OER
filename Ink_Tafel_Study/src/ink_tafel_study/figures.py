@@ -191,7 +191,11 @@ def plot_data_coverage(records: pd.DataFrame, output_base: Path, formats: Iterab
 def plot_target_coverage(targets: pd.DataFrame, output_base: Path, formats: Iterable[str], dpi: int) -> list[Path]:
     apply_publication_style(11)
     if {"target_name", "target_value_mV_dec"}.issubset(targets):
-        target_names = list(dict.fromkeys(targets["target_name"].astype(str)))
+        target_names = [
+            name
+            for name in ("b_bayesian_local_line_mV_dec",)
+            if targets["target_name"].astype(str).eq(name).any()
+        ]
         values = {
             name: pd.to_numeric(
                 targets.loc[targets["target_name"].astype(str) == name, "target_value_mV_dec"],
@@ -202,7 +206,7 @@ def plot_target_coverage(targets: pd.DataFrame, output_base: Path, formats: Iter
     else:
         target_names = [
             column
-            for column in ("b_refit_at_2mA_mV_dec", "b_low_potential_mV_dec", "b_single_regime_mV_dec")
+            for column in ("b_bayesian_local_line_mV_dec",)
             if column in targets
         ]
         values = {name: pd.to_numeric(targets[name], errors="coerce").dropna() for name in target_names}
@@ -217,8 +221,7 @@ def plot_target_coverage(targets: pd.DataFrame, output_base: Path, formats: Iter
         axis.set_xlabel("Tafel slope (mV dec$^{-1}$)")
         axis.set_ylabel("Records")
         display_name = {
-            "b_refit_at_2mA_mV_dec": "Local kinetic slope at 2.0 mA cm$^{-2}$",
-            "b_low_potential_mV_dec": "Low-potential branch",
+            "b_bayesian_local_line_mV_dec": "Bayesian local-line Tafel slope",
             "b_single_regime_mV_dec": "Single-regime only",
         }.get(name, name)
         axis.set_title(f"{display_name}\neligible n={len(series)}")
@@ -240,7 +243,7 @@ def plot_paired_delta(delta: pd.DataFrame, output_base: Path, formats: Iterable[
         return []
     def compact_label(row: pd.Series) -> str:
         analysis = str(row.get("analysis_id", row.get("target", "analysis")))
-        analysis = analysis.replace("primary_2mA_", "2 mA, ").replace("sensitivity_", "sensitivity: ")
+        analysis = analysis.replace("primary_low_", "low-potential, ").replace("sensitivity_", "sensitivity: ")
         model = str(row.get("model", "model")).replace("_", " ")
         return f"{analysis} | {model}"
 
@@ -307,7 +310,7 @@ def plot_residual_diagnostics(oof: pd.DataFrame, output_base: Path, formats: Ite
         return []
     frame = oof.copy()
     if "target" in frame:
-        preferred = frame["target"].astype(str).eq("b_refit_at_2mA_mV_dec")
+        preferred = frame["target"].astype(str).eq("b_bayesian_local_line_mV_dec")
         if preferred.any():
             frame = frame.loc[preferred]
     if "scope" in frame and frame["scope"].astype(str).eq("alkaline").any():
@@ -361,7 +364,7 @@ def plot_outer_test_block_importance(
         return []
     frame = _filter_released_panel_blocks(importance, released_panel_blocks)
     frame = frame.loc[
-        frame["target"].astype(str).eq("b_refit_at_2mA_mV_dec")
+        frame["target"].astype(str).eq("b_bayesian_local_line_mV_dec")
         & frame["scope"].astype(str).eq("alkaline")
     ].copy()
     if frame.empty:

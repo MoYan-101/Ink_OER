@@ -1,0 +1,442 @@
+schema_version: 1
+registry_id: presto_policy_v2_feature_construction_v1
+title: Feature-construction registry for PRESTO_policy_v2_complete
+status: documentation_mapping_of_active_implementation
+created: 2026-08-20
+
+active_state:
+  model_id: PRESTO_policy_v2_complete
+  records: 97
+  connected_groups: 80
+  record_unit: one_digitized_curve_paired_with_one_ink_recipe_and_measurement_context
+  logical_input_count: 9
+  union_model_source_column_count: 11
+  nominal_engineered_features_per_branch: 8
+  posterior_draws_used_as_features: false
+  posterior_draws_expanded_as_ml_rows: false
+
+authoritative_sources:
+  workflow: WORKFLOW.md
+  active_pointer: CURRENT_MODEL.yaml
+  active_records: RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine/inputs/records.csv
+  feature_builder: Ink_Tafel_Study/src/ink_tafel_study/feature_association_features.py
+  gower_distance: Ink_Tafel_Study/src/ink_tafel_study/models.py
+  high_gate: Ink_Tafel_Study/src/ink_tafel_study/posterior_cardinal_contiguous_threeclass_presto_gate.py
+  conditional_branch: Ink_Tafel_Study/src/ink_tafel_study/posterior_cardinal_contiguous_threeclass_direct_gower.py
+  direct_gower_contract: Ink_Tafel_Study/config/contracts/posterior_cardinal_contiguous_threeclass_direct_gower_v1.yaml
+  probability_contract: Ink_Tafel_Study/config/contracts/posterior_cardinal_contiguous_threeclass_presto_gate_v1.yaml
+  policy_contract: Ink_Tafel_Study/config/contracts/posterior_cardinal_contiguous_threeclass_presto_policy_v2.yaml
+
+terminology:
+  source_field: a value reported in a paper or supporting information, or reconstructed from those values
+  curated_source_column: a standardized column in the frozen 97-record table
+  logical_input: the paper-level scientific descriptor used for interpretation and permutation reliance
+  engineered_feature: the fold-local numeric or categorical representation used to construct a Gower distance
+  branch_input: the representation actually consumed by a branch estimator
+
+shared_fold_local_rules:
+  fit_scope: corresponding_training_fold_only
+  target_blind: true
+  numeric_missing:
+    invalid_nonpositive_values_before_positive_log: set_to_missing
+    invalid_negative_values_before_nonnegative_log1p: set_to_missing
+    imputation: training_fold_median
+  categorical_missing: __MISSING__
+  rare_category_pooling:
+    minimum_training_frequency: 3
+    pooled_label: __RARE__
+  constant_feature_policy: remove_within_training_fold
+  gower_numeric_distance: min(abs(x_i-x_j)/training_fold_range,1)
+  gower_categorical_distance: 0_if_equal_else_1
+  feature_weight_within_block: equal
+  block_weighting: equal_across_nonempty_blocks
+  test_fold_used_to_fit_preprocessing: false
+
+logical_inputs:
+  - order: 1
+    logical_input_id: catalyst_family
+    display_name: Catalyst family
+    scientific_role: context
+    source_evidence_fields:
+      - catalyst_type
+      - catalyst_composite_type
+      - catalyst_support_type
+    curated_model_source_columns:
+      - catalyst_active_material_type
+    model_column_coverage_all97: 97
+    engineered_feature: catalyst_family
+    kind: categorical
+    units: null
+    construction: Ir and IrO2 map to IrO2_plus_Ir; RuO2 maps to RuO2
+    fold_local_operations:
+      - categorical_missing_handling
+      - rare_level_pooling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: catalyst family is an adjustment descriptor, not a formulation feature or one material batch
+
+  - order: 2
+    logical_input_id: catalyst_loading
+    display_name: Catalyst loading
+    scientific_role: context
+    source_evidence_fields:
+      - catalyst_loading_reported_mg_cm2
+      - catalyst_mass_mg
+      - drop_volume_uL
+      - total_liquid_volume_uL
+      - electrode_area_cm2
+      - catalyst_loading_workbook_mg_cm2
+    curated_model_source_columns:
+      - catalyst_loading_mg_cm2_selected
+    audit_columns_not_used_as_model_inputs:
+      - catalyst_loading_selected_source
+    model_column_coverage_all97: 93
+    selected_source_counts:
+      literature_reported: 45
+      recomputed_from_primitives: 44
+      workbook_manual_derived_unverified: 4
+      missing: 4
+    upstream_priority: literature_reported_then_recomputed_from_primitives_then_workbook_manual_derived
+    upstream_recomputed_formula: catalyst_mass_mg * drop_volume_uL / total_liquid_volume_uL / electrode_area_cm2
+    engineered_feature: log10_catalyst_loading_mg_cm2
+    kind: numeric
+    units_before_transform: mg cm^-2
+    construction: log10(catalyst_loading_mg_cm2_selected / (1 mg cm^-2))
+    fold_local_operations:
+      - training_median_imputation
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: catalyst loading is treated as electrode and measurement context in the active model
+
+  - order: 3
+    logical_input_id: electrolyte_molarity
+    display_name: Electrolyte molarity
+    scientific_role: context
+    source_evidence_fields:
+      - electrolyte_raw
+    curated_model_source_columns:
+      - electrolyte_molarity_M
+    model_column_coverage_all97: 97
+    engineered_feature: log10_electrolyte_molarity_M
+    kind: numeric
+    units_before_transform: mol L^-1
+    construction: log10(electrolyte_molarity_M / 1 M)
+    fold_local_operations:
+      - training_median_imputation
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: concentration is separated from categorical electrolyte regime
+
+  - order: 4
+    logical_input_id: rotation_rate
+    display_name: Rotation rate
+    scientific_role: context
+    source_evidence_fields:
+      - rpm
+    curated_model_source_columns:
+      - rpm
+    model_column_coverage_all97: 94
+    engineered_feature: log1p_rpm
+    kind: numeric
+    units_before_transform: rpm
+    construction: ln(1 + rpm)
+    fold_local_operations:
+      - training_median_imputation
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: zero rpm is retained as a valid stationary-electrode value
+
+  - order: 5
+    logical_input_id: scan_rate
+    display_name: Scan rate
+    scientific_role: context
+    source_evidence_fields:
+      - scan_rate_mV_s
+    curated_model_source_columns:
+      - scan_rate_mV_s
+    model_column_coverage_all97: 95
+    engineered_feature: log10_scan_rate_mV_s
+    kind: numeric
+    units_before_transform: mV s^-1
+    construction: log10(scan_rate_mV_s / (1 mV s^-1))
+    fold_local_operations:
+      - training_median_imputation
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: scan rate is a measurement-context descriptor
+
+  - order: 6
+    logical_input_id: ir_compensation
+    display_name: iR compensation
+    scientific_role: context
+    source_evidence_fields:
+      - ir_status_raw
+      - ir_compensation_fraction_raw
+      - ir_original_wording
+      - ir_reporting_evidence_state
+    curated_model_source_columns:
+      - ir_correction_status
+    model_column_coverage_all97: 97
+    active_levels:
+      corrected: 38
+      not_corrected: 59
+    reporting_evidence_counts:
+      reported: 56
+      unreported: 40
+      unverifiable: 1
+    engineered_feature: ir_correction_status
+    kind: categorical
+    units: null
+    construction: reviewed active iR-correction status retained as a categorical descriptor
+    fold_local_operations:
+      - categorical_missing_handling
+      - rare_level_pooling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: the active model does not reconstruct an unreported resistance correction
+
+  - order: 7
+    logical_input_id: electrolyte_scope
+    display_name: Electrolyte regime
+    scientific_role: context
+    source_evidence_fields:
+      - electrolyte_raw
+      - electrolyte_identity
+    curated_model_source_columns:
+      - electrolyte_scope
+    model_column_coverage_all97: 97
+    active_levels:
+      alkaline: 90
+      acidic: 5
+      neutral: 2
+    engineered_feature: electrolyte_scope
+    kind: categorical
+    units: null
+    construction: upstream parsing into alkaline, acidic, or neutral regime
+    fold_local_operations:
+      - categorical_missing_handling
+      - rare_level_pooling
+      - constant_removal
+    gower_block: context
+    branches:
+      - high_gate
+      - low_intermediate_conditional
+    interpretation_boundary: rare levels may be pooled inside a training fold
+
+  - order: 8
+    logical_input_id: composite_solvent_property_coordinate
+    display_name: Composite solvent-property coordinate
+    scientific_role: formulation
+    source_evidence_fields:
+      - solvent_1_type
+      - solvent_1_volume_uL_per_mgcat
+      - solvent_2_type
+      - solvent_2_volume_uL_per_mgcat
+      - solvent_composition_key
+    upstream_property_registries:
+      - Ink_Tafel_Study/config/property_sources.csv
+      - Ink_Tafel_Study/config/authoritative_property_measurements.csv
+      - Ink_Tafel_Study/config/property_measurement_series.csv
+      - Ink_Tafel_Study/config/property_component_constants.csv
+      - Ink_Tafel_Study/config/property_value_source_map.csv
+      - Ink_Tafel_Study/config/property_dielectric_validation.csv
+    curated_model_source_columns:
+      - solvent_mixture_property_proxy_surface_tension_mN_m
+      - solvent_mixture_property_proxy_density_kg_m3
+      - solvent_mixture_property_proxy_dielectric_constant_best_available
+    model_column_coverage_all97:
+      surface_tension: 97
+      density: 97
+      best_available_dielectric: 97
+    dielectric_provenance:
+      source_backed: 66
+      estimated: 31
+      estimated_flag_used_as_final_model_input: false
+    engineered_feature: solvent_polarity_coordinate
+    preferred_paper_name: composite solvent-property coordinate
+    discouraged_paper_name: measured solvent polarity
+    kind: numeric
+    units: dimensionless_fold_specific_coordinate
+    construction: PCA1(z(surface_tension), z(density), z(best_available_dielectric))
+    fold_local_operations:
+      - propertywise_training_median_imputation
+      - propertywise_training_z_standardization
+      - one_component_PCA
+      - sign_anchor_dielectric_loading_positive
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: solvent_polarity
+    branches:
+      - high_gate
+    interpretation_boundary: this is a fold-specific composite coordinate, not a directly measured universal polarity scale
+
+  - order: 9
+    logical_input_id: ionomer_solution_to_solvent_ratio
+    display_name: Ionomer-solution-to-solvent volume ratio
+    scientific_role: formulation
+    source_evidence_fields:
+      - ionomer_volume_uL
+      - ionomer_volume_uL_per_mgcat
+      - solvent_1_volume_uL
+      - solvent_2_volume_uL
+      - total_solvent_only_volume_uL
+      - total_solvent_only_volume_uL_per_mgcat
+    curated_model_source_columns:
+      - ionomer_to_solvent_ratio
+    model_column_coverage_all97: 97
+    engineered_feature: log1p_ionomer_to_solvent_ratio
+    kind: numeric
+    units_before_transform: dimensionless_volume_ratio
+    upstream_formula_as_implemented: ionomer_volume_uL_per_mgcat / total_solvent_only_volume_uL_per_mgcat
+    algebraically_equivalent_formula_when_absolute_volumes_share_the_same_basis: ionomer_stock_solution_volume / summed_non_ionomer_solvent_volume
+    construction: ln(1 + ionomer_to_solvent_ratio)
+    fold_local_operations:
+      - training_median_imputation
+      - gower_training_range_scaling
+      - constant_removal
+    gower_block: ionomer_to_solvent_ratio
+    branches:
+      - low_intermediate_conditional
+    interpretation_boundary: this is not dry-polymer mass fraction, surface coverage, ionomer chemistry, or an ionomer-concentration-corrected dose
+
+branch_definitions:
+  high_gate:
+    display_name: High-slope probability branch
+    panel_id: context_plus_polarity
+    logical_inputs:
+      - catalyst_family
+      - catalyst_loading
+      - electrolyte_molarity
+      - rotation_rate
+      - scan_rate
+      - ir_compensation
+      - electrolyte_scope
+      - composite_solvent_property_coordinate
+    engineered_feature_count_nominal: 8
+    gower_blocks:
+      context:
+        weight: 0.5
+        within_block_feature_weights: equal
+      solvent_polarity:
+        weight: 0.5
+        within_block_feature_weights: equal
+    novelty_construction:
+      derived_input: gower_novelty
+      definition: arithmetic mean of the five smallest Gower distances to training records
+      neighbors: 5
+      training_record_same_connected_group_excluded: true
+      outer_test_group_isolation_inherited_from_fold_manifest: true
+    estimator:
+      name: PRESTO-inspired fused continuation-ratio soft-label gate
+      exact_presto_replication: false
+      direct_numeric_input:
+        - gower_novelty
+      direct_access_to_eight_engineered_features: false
+      output: unconditional_high_slope_probability
+    development_boundary: context_plus_polarity novelty architecture was selected after closed-data development probing
+
+  low_intermediate_conditional:
+    display_name: Conditional Low-versus-Intermediate branch
+    panel_id: context_plus_ionomer_ratio
+    logical_inputs:
+      - catalyst_family
+      - catalyst_loading
+      - electrolyte_molarity
+      - rotation_rate
+      - scan_rate
+      - ir_compensation
+      - electrolyte_scope
+      - ionomer_solution_to_solvent_ratio
+    engineered_feature_count_nominal: 8
+    gower_blocks:
+      context:
+        weight: 0.5
+        within_block_feature_weights: equal
+      ionomer_to_solvent_ratio:
+        weight: 0.5
+        within_block_feature_weights: equal
+    estimator:
+      name: direct multiscale soft-Gower k-nearest-neighbor smoother
+      neighbor_counts:
+        - 9
+        - 15
+        - 21
+        - 25
+        - 31
+        - 40
+      component_probability_weights: equal_one_sixth
+      distance_weighting: inverse_distance_power_1
+      exact_and_kth_distance_ties: include_all
+      training_target: one_three_class_posterior_soft_probability_vector_per_record
+      raw_estimator_output: complete_three_class_soft_probability_vector
+      hybrid_consumed_output: conditional_low_and_intermediate_probabilities_given_non_high_after_normalizing_the_first_two_components
+    development_boundary:
+      panel_choice_basis: recurring_parent_inner_selection_then_posthoc_development
+      feature_effect_interpretation_allowed: false
+      independent_confirmation: false
+
+probability_combination:
+  high_probability: p_H = p_H_PRESTO
+  direct_non_high_normalization: c_L,c_I = (p_L_Gower,p_I_Gower)/(p_L_Gower+p_I_Gower)
+  low_probability: p_L = (1-p_H)*c_L
+  intermediate_probability: p_I = (1-p_H)*c_I
+  output_order:
+    - Low-slope
+    - Intermediate-slope
+    - High-slope
+  simplex_required: true
+
+policy_v2:
+  introduces_new_feature_types: false
+  recomputes_same_fold_local_context_plus_polarity_novelty_per_outer_split: true
+  fits_separate_policy_only_presto_high_score_per_outer_split: true
+  policy_score_probability_model_role: none
+  refits_or_recalibrates_probabilities: false
+  inherited_three_class_probability_values_unchanged: true
+  high_alert_input: policy_only_high_score_minus_inner_selected_threshold
+  non_high_decision_input: inherited_conditional_low_and_intermediate_probabilities
+
+active_engine_noninputs:
+  meaning: fields listed here are not consumed by the active probability engine, even if they were retained for provenance, development panels, or sensitivity analyses
+  examples:
+    - catalyst_loading_selected_source
+    - catalyst_concentration_mg_mL
+    - solvent_fraction_columns_and_derived_composition_balances
+    - solvent_mixture_property_proxy_viscosity_mPa_s
+    - solvent_mixture_property_proxy_dielectric_constant_estimated_flag
+    - conductive_agent_present
+    - catalyst_support
+    - ionomer_concentration_wt_percent
+    - electrolyte_identity
+    - dispersion_method
+    - sonication_time_min
+
+interpretation_boundaries:
+  - No single model branch directly consumes all nine logical inputs.
+  - The High-gate estimator directly consumes one derived Gower-novelty scalar, not eight descriptor coefficients.
+  - A singleton formulation block and the seven-feature context block each receive half of the Gower distance weight in their respective branch.
+  - Feature reliance describes dependence of the frozen predictive pipeline, not a controlled formulation effect.
+  - The composite solvent-property coordinate is fold-specific and includes surface tension and density as well as dielectric response.
+  - Ionomer-solution-to-solvent ratio is not equivalent to ionomer solid content.

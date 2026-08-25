@@ -1,0 +1,320 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Policy-v2 准确率提升诊断",
+    "description": "冻结 active model 的错误结构、现有候选比较与下一轮预注册改进路线。",
+    "generatedAt": "2026-08-21T00:59:27+09:00",
+    "cards": [
+      {
+        "id": "policy_summary",
+        "description": "Posterior-modal policy-v2 decision performance on 97 record-aggregated connected-group OOF predictions.",
+        "dataset": "headline_metrics",
+        "sourceId": "active_policy_metrics",
+        "metrics": [
+          {"label": "Modal accuracy", "field": "accuracy", "format": "percent"},
+          {"label": "Balanced accuracy", "field": "balanced_accuracy", "format": "percent"},
+          {"label": "Intermediate recall", "field": "intermediate_recall", "format": "percent"},
+          {"label": "High recall", "field": "high_recall", "format": "percent"}
+        ]
+      }
+    ],
+    "charts": [
+      {
+        "id": "error_routes_chart",
+        "title": "错误主要集中在 Intermediate → Low",
+        "subtitle": "25 个错误中的 16 个来自该路径；19 个错误位于 Low/Intermediate 边界。",
+        "headerMarkdown": "每个条形表示 posterior-modal target 与最终 policy-v2 decision 之间的一条错误路径。",
+        "intent": "comparison",
+        "question": "哪些类别转换贡献了最多的错误？",
+        "rationale": "水平条形图直接显示少数错误路径的数量差异。",
+        "type": "horizontalBar",
+        "dataset": "error_routes",
+        "sourceId": "diagnostic_notes",
+        "encodings": {
+          "x": {"field": "route", "type": "nominal", "aggregate": "none", "label": "Error route"},
+          "y": {"field": "errors", "type": "quantitative", "aggregate": "none", "label": "Misclassified records"},
+          "color": {"field": "target_class", "type": "nominal", "label": "Posterior-modal target"},
+          "tooltip": [
+            {"field": "errors", "type": "quantitative", "label": "Errors"},
+            {"field": "share_of_all_errors", "type": "quantitative", "label": "Share of all errors", "format": "percent"},
+            {"field": "connected_groups", "type": "quantitative", "label": "Connected groups"}
+          ]
+        },
+        "layout": "full",
+        "maxRows": 10,
+        "surface": {"surface": "card", "viewMode": "both"}
+      },
+      {
+        "id": "class_recall_chart",
+        "title": "Intermediate recall 只有 28%",
+        "subtitle": "总体 74.2% accuracy 主要由占多数的 Low 类支撑。",
+        "headerMarkdown": "Recall = 该 posterior-modal class 中被 policy-v2 正确分配的记录比例。",
+        "intent": "comparison",
+        "question": "三个类别的识别能力是否均衡？",
+        "rationale": "按类别并列显示 recall，避免总体 accuracy 掩盖类别不平衡。",
+        "type": "bar",
+        "dataset": "class_recall",
+        "sourceId": "active_policy_metrics",
+        "encodings": {
+          "x": {"field": "class", "type": "ordinal", "aggregate": "none", "label": "Posterior-modal class"},
+          "y": {"field": "recall", "type": "quantitative", "aggregate": "none", "label": "Recall", "format": "percent"},
+          "color": {"field": "class", "type": "nominal", "label": "Class"},
+          "tooltip": [
+            {"field": "correct", "type": "quantitative", "label": "Correct records"},
+            {"field": "class_records", "type": "quantitative", "label": "Class records"},
+            {"field": "connected_groups", "type": "quantitative", "label": "Connected groups"}
+          ]
+        },
+        "valueFormat": "percent",
+        "layout": "full",
+        "maxRows": 5,
+        "surface": {"surface": "card", "viewMode": "both"}
+      }
+    ],
+    "tables": [
+      {
+        "id": "policy_comparison_table",
+        "title": "已保存的 policy 候选没有整体超过 mean-margin v2",
+        "subtitle": "同一 97-record record-aggregated connected-group OOF development comparison；不能作为独立确认。",
+        "dataset": "policy_comparison",
+        "sourceId": "active_policy_metrics",
+        "defaultSort": {"field": "accuracy", "direction": "desc"},
+        "density": "dense",
+        "layout": "full",
+        "columns": [
+          {"field": "policy", "label": "Policy", "type": "text"},
+          {"field": "accuracy", "label": "Accuracy", "format": "percent"},
+          {"field": "balanced_accuracy", "label": "Balanced accuracy", "format": "percent"},
+          {"field": "macro_f1", "label": "Macro-F1", "format": "percent"},
+          {"field": "high_recall", "label": "High recall", "format": "percent"},
+          {"field": "high_precision", "label": "High precision", "format": "percent"},
+          {"field": "high_fpr", "label": "High FPR", "format": "percent"},
+          {"field": "alerts", "label": "High alerts", "format": "number"}
+        ]
+      },
+      {
+        "id": "experiments_table",
+        "title": "下一轮最值得预注册的五项实验",
+        "subtitle": "按预期信息增益、与当前错误结构的匹配度以及小样本过拟合风险排序。",
+        "dataset": "improvement_experiments",
+        "sourceId": "diagnostic_notes",
+        "defaultSort": {"field": "priority", "direction": "asc"},
+        "density": "spacious",
+        "layout": "full",
+        "columns": [
+          {"field": "priority", "label": "优先级", "format": "number"},
+          {"field": "experiment", "label": "预注册实验", "type": "text"},
+          {"field": "targets", "label": "主要瓶颈", "type": "text"},
+          {"field": "selection_rule", "label": "选择规则", "type": "text"},
+          {"field": "risk", "label": "主要风险", "type": "text"}
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "active_policy_metrics",
+        "label": "Active policy-v2 aggregate metrics",
+        "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"
+      },
+      {
+        "id": "active_probability_metrics",
+        "label": "Active probability-engine aggregate metrics",
+        "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine/analyses/aggregate_metrics.csv"
+      },
+      {
+        "id": "diagnostic_notes",
+        "label": "Deterministic diagnostic calculations and recommendations",
+        "path": "Ink_Tafel_Study/docs/model_improvement_diagnostic_20260821/REPORT_NOTES.md"
+      },
+      {
+        "id": "active_workflow",
+        "label": "Active scientific workflow and reporting boundary",
+        "path": "WORKFLOW.md"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "body": "# Policy-v2 准确率提升诊断\n\n冻结 active model 的错误结构、可提升空间与下一轮验证设计。"
+      },
+      {
+        "id": "technical_summary",
+        "type": "markdown",
+        "body": "## Technical summary\n\nPolicy-v2 在 97 条 record-aggregated connected-group OOF 记录中判对 72 条，posterior-modal accuracy 为 74.2%。但多数类 Low 单独作为恒定预测也有 66.0%，且 balanced accuracy 只有 57.8%，所以当前提升是有限的。25 个错误中，16 个是 Intermediate → Low；Intermediate recall 只有 28%。因此第一优先级应是改善 Low/Intermediate conditional branch，而不是继续调 High alert 阈值。诊断性 oracle 显示，即使 High gate 完美、保持当前 Low/Intermediate 分配不变，accuracy 也仅约 79.4%。最有价值的下一步是：把 fold-local solvent-property coordinate 作为单一预注册增强加入 conditional branch，和一个强正则 soft logistic/ordinal estimator 做受限比较；High gate 则保留 signed property direction。由于当前 registry 已被用于架构与 policy 开发，任何新候选都只能先作为 development hypothesis，最终提升需要新的 connected-group-disjoint confirmation data。"
+      },
+      {"id": "headline_cards", "type": "metric-strip", "cardIds": ["policy_summary"]},
+      {
+        "id": "error_structure_heading",
+        "type": "markdown",
+        "body": "## 主要损失来自 Low/Intermediate 边界\n\n总体 accuracy 掩盖了类别差异。Low recall 为 95.3%，Intermediate recall 为 28.0%，High recall 为 50.0%。19/25 个错误发生在 Low 与 Intermediate 之间，其中 Intermediate → Low 一项就占全部错误的 64%。这与模型结构直接对应：当前 conditional branch 只把 ionomer ratio 作为配方坐标，而 solvent-property coordinate 被路由到 High gate。"
+      },
+      {"id": "error_routes", "type": "chart", "chartId": "error_routes_chart"},
+      {"id": "class_recall", "type": "chart", "chartId": "class_recall_chart"},
+      {
+        "id": "threshold_diagnostic",
+        "type": "markdown",
+        "body": "## 继续扫阈值几乎没有可信余量\n\n在冻结的 closed OOF 分数上做纯诊断扫描时，当前 High mean-margin operating point 已位于可见的 accuracy、balanced accuracy 与 macro-F1 最优附近。降低 High 阈值会更早引入 non-High false positives，却捞不回 margin 明显为负的四个 High misses。保持 High alerts 不变，仅移动 Low/Intermediate 阈值，在 closed OOF 上最多只多判对 1 条（73/97 = 75.3%）；这属于典型的事后微调，不能当作可泛化提升。"
+      },
+      {
+        "id": "candidate_heading",
+        "type": "markdown",
+        "body": "## 现有候选没有藏着一个明显更好的模型\n\nMean-margin v2 在已保存 policy 候选中具有最高 accuracy、balanced accuracy 和 macro-F1；vote6 只低约 1 个正确记录。概率层的 selected hybrid 相对 direct-Gower 的 log-loss 与 Brier 改善很小，paired connected-group bootstrap interval 均跨零。因此，当前证据支持的是‘现有候选没有显著更强者’，而不是 PRESTO 已建立稳定优越性。"
+      },
+      {"id": "policy_comparison", "type": "table", "tableId": "policy_comparison_table"},
+      {
+        "id": "recommendations_heading",
+        "type": "markdown",
+        "body": "## 提升应从信息与排序能力入手\n\n优先做窄而可审核的 branch-level experiments，不做大规模 Optuna、随机森林/XGBoost/神经网络或 SMOTE 搜索。当前只有约 6 个 modal-High connected groups；复制或合成样本不会创造新的独立证据。下面五项实验都应在 outer-training 内的 grouped inner OOF 中完成预处理、候选选择与阈值选择。"
+      },
+      {"id": "experiments", "type": "table", "tableId": "experiments_table"},
+      {
+        "id": "validation_design",
+        "type": "markdown",
+        "body": "## 下一轮验证必须先锁定目标函数\n\n如果论文目标是可靠概率，primary metrics 应保持 posterior-weighted log loss 与 multiclass Brier；如果目标是三类 hard decision，则同时报告 posterior-expected hard accuracy、modal accuracy、balanced accuracy 和 macro-F1。若科学上更重视 High，先预声明可接受的 High FPR 与 utility，而不是看结果后在 accuracy、F1、F0.5 或 F2 之间切换。所有候选差值应使用 paired connected-group bootstrap；10 个 repeats 不是 10 个独立样本。"
+      },
+      {
+        "id": "scope_definitions",
+        "type": "markdown",
+        "body": "## 范围、数据与指标定义\n\n分析单位是一条 curve–formulation record，共 97 条，绑定为 80 个不可拆分 connected groups。Posterior-modal target 是每条记录 8,000 个 Tafel-slope posterior draws 中概率最大的区间标签；它不是无误差的 ground truth。Modal accuracy 是最终 hard decision 与该 modal label 一致的记录比例。Balanced accuracy 是三个 class recalls 的算术平均，因此比总体 accuracy 更能暴露类别不平衡。Panel d 展示的是 post-hoc policy-v2 hard decision，不是概率模型 argmax，也不是连续 Tafel-slope regression。"
+      },
+      {
+        "id": "methodology",
+        "type": "markdown",
+        "body": "## 方法与模型边界\n\n本诊断只读取冻结 active artifacts，并对 3×3 confusion matrix、错误路径、class recall、多数类基线和 oracle ceilings 做确定性计算；没有重拟合模型或重新选择阈值。Current probability engine 是 hierarchical hybrid：High branch 使用由 context 与 fold-local solvent-property coordinate 构造的 Gower novelty，经 PRESTO-inspired continuation-ratio gate 输出 P(High)；non-High branch 使用 context 与 ionomer-solution/solvent ratio 的 direct-Gower 估计条件 P(Low | non-High) 与 P(Intermediate | non-High)。Policy-v2 是额外的 High action layer，不改变三类概率。"
+      },
+      {
+        "id": "limitations",
+        "type": "markdown",
+        "body": "## 限制、不确定性与稳健性\n\n类分布为 Low 64、Intermediate 25、High 8；High 只覆盖约 6 个 connected groups，任何一个 High 记录都会让 recall 跳变 12.5 个百分点。当前架构在同一 closed registry 上开发，policy-v2 的 F0.5 与 mean-margin aggregation 也在查看 closed outer-OOF 后全局选定。因此 74.2% 是 internal, conditional OOF development estimate，不是独立验证性能。诊断性 perfect-gate ceiling 使用真实 modal labels，只用于定位瓶颈，不能视为可实现的模型结果。"
+      },
+      {
+        "id": "next_questions",
+        "type": "markdown",
+        "body": "## Further questions\n\n1. 论文的主要决策目标究竟是总体 accuracy、三类均衡识别，还是低 FPR 的 High alert？\n2. 能否新增跨论文/实验室、且与现有 connected groups 不重叠的 Intermediate 与 High records？\n3. 文献记录中是否能一致补充 catalyst-layer morphology、ionomer concentration、drying protocol 或 local-transport descriptors？\n4. 下一轮是否愿意在查看新 labels 前锁定 feature registry、candidate set、utility、threshold rule 与 primary metrics？"
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-08-21T00:59:27+09:00",
+    "status": "ready",
+    "datasets": {
+      "headline_metrics": [
+        {
+          "accuracy": 0.7422680412371134,
+          "balanced_accuracy": 0.5777083333333334,
+          "intermediate_recall": 0.28,
+          "high_recall": 0.5,
+          "correct_records": 72,
+          "records": 97,
+          "connected_groups": 80
+        }
+      ],
+      "error_routes": [
+        {"route": "Intermediate → Low", "target_class": "Intermediate", "errors": 16, "share_of_all_errors": 0.64, "connected_groups": 15, "all_errors": 25, "records": 97},
+        {"route": "Low → Intermediate", "target_class": "Low", "errors": 3, "share_of_all_errors": 0.12, "connected_groups": 2, "all_errors": 25, "records": 97},
+        {"route": "High → Low", "target_class": "High", "errors": 3, "share_of_all_errors": 0.12, "connected_groups": 3, "all_errors": 25, "records": 97},
+        {"route": "Intermediate → High", "target_class": "Intermediate", "errors": 2, "share_of_all_errors": 0.08, "connected_groups": 2, "all_errors": 25, "records": 97},
+        {"route": "High → Intermediate", "target_class": "High", "errors": 1, "share_of_all_errors": 0.04, "connected_groups": 1, "all_errors": 25, "records": 97}
+      ],
+      "class_recall": [
+        {"class": "Low", "recall": 0.953125, "correct": 61, "class_records": 64, "connected_groups": 55},
+        {"class": "Intermediate", "recall": 0.28, "correct": 7, "class_records": 25, "connected_groups": 22},
+        {"class": "High", "recall": 0.5, "correct": 4, "class_records": 8, "connected_groups": 6}
+      ],
+      "policy_comparison": [
+        {"policy": "policy-v2 mean-margin (selected)", "accuracy": 0.7422680412371134, "balanced_accuracy": 0.5777083333333334, "macro_f1": 0.6025132275132276, "high_recall": 0.5, "high_precision": 0.6666666666666666, "high_fpr": 0.02247191011235955, "alerts": 6},
+        {"policy": "policy-v2 vote6 sensitivity", "accuracy": 0.7319587628865979, "balanced_accuracy": 0.5725, "macro_f1": 0.587127687127687, "high_recall": 0.5, "high_precision": 0.5714285714285714, "high_fpr": 0.033707865168539325, "alerts": 7},
+        {"policy": "policy-v2 vote5 sensitivity", "accuracy": 0.6907216494845361, "balanced_accuracy": 0.5516666666666666, "macro_f1": 0.5385656387170965, "high_recall": 0.5, "high_precision": 0.36363636363636365, "high_fpr": 0.07865168539325842, "alerts": 11},
+        {"policy": "parent PRESTO soft-F2 vote", "accuracy": 0.6907216494845361, "balanced_accuracy": 0.5435416666666667, "macro_f1": 0.5260651629072681, "high_recall": 0.5, "high_precision": 0.36363636363636365, "high_fpr": 0.07865168539325842, "alerts": 11}
+      ],
+      "improvement_experiments": [
+        {"priority": 1, "experiment": "Conditional branch 加入 fold-local solvent-property coordinate", "targets": "Intermediate → Low", "selection_rule": "Grouped inner-OOF conditional soft log loss/Brier", "risk": "当前 OOF 已被查看；只可称 development hypothesis"},
+        {"priority": 2, "experiment": "同特征下 direct-Gower vs 强正则 soft logistic/ordinal", "targets": "Low/Intermediate ranking", "selection_rule": "受限二选一；可选单一 convex stack weight", "risk": "候选族过宽会放大全局择模偏差"},
+        {"priority": 3, "experiment": "High gate 加入 signed property coordinate", "targets": "High ranking，而非仅 novelty magnitude", "selection_rule": "Novelty-only vs novelty+signed coordinate；1–2 df shrinkage", "risk": "仅约 6 个 High groups，稳定性很弱"},
+        {"priority": 4, "experiment": "Fully nested High/Intermediate 双阈值", "targets": "Hard-decision utility", "selection_rule": "每个 outer-training 内 grouped inner OOF 联合选择", "risk": "预计增益小；目标函数必须预先锁定"},
+        {"priority": 5, "experiment": "新增 Intermediate/High connected groups 并保留 confirmation set", "targets": "独立信息量与外部确认", "selection_rule": "看新 labels 前冻结全 pipeline 与 policy", "risk": "数据获取成本最高，但最可能产生可复现提升"}
+      ]
+    },
+    "accessIssues": []
+  },
+  "sources": [
+    {
+      "id": "active_policy_metrics",
+      "label": "Active policy-v2 aggregate metrics",
+      "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv",
+      "query": {
+        "engine": "local-csv",
+        "language": "CSV filter",
+        "sql": "SELECT * FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv') WHERE decision_policy IN ('parent_v1_presto_soft_f2_majority_vote_policy', 'presto_policy_only_soft_f05_mean_margin_v2', 'presto_policy_only_soft_f05_vote5_sensitivity_v2', 'presto_policy_only_soft_f05_vote6_sensitivity_v2')",
+        "description": "Filters decision_policy to the active mean-margin v2 policy and its saved policy sensitivities; reports record-aggregated connected-group OOF development metrics.",
+        "executed_at": "2026-08-21T00:59:27+09:00",
+        "filters": ["n_records = 97", "active policy = presto_policy_only_soft_f05_mean_margin_v2"],
+        "metric_definitions": [
+          "Modal accuracy = records whose hard decision equals posterior-modal class / 97.",
+          "Balanced accuracy = arithmetic mean of Low, Intermediate, and High recall.",
+          "High FPR = non-High records assigned High / all posterior-modal non-High records."
+        ],
+        "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"]
+      }
+    },
+    {
+      "id": "active_probability_metrics",
+      "label": "Active probability-engine aggregate metrics",
+      "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine/analyses/aggregate_metrics.csv",
+      "query": {
+        "engine": "local-csv",
+        "language": "CSV filter",
+        "sql": "SELECT * FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine/analyses/aggregate_metrics.csv') WHERE evaluation_model IN ('direct_multiscale_soft_gower', 'fold_local_contiguous_threeclass_soft_prior', 'presto_high_gate_direct_gower_conditional', 'presto_inspired_fused_continuation_ratio')",
+        "description": "Compares the saved active probability estimators under the same record-aggregated connected-group OOF protocol.",
+        "executed_at": "2026-08-21T00:59:27+09:00",
+        "filters": ["n_records = 97", "n_connected_groups = 80"],
+        "metric_definitions": [
+          "Posterior-weighted log loss uses each record's three-class posterior target mass.",
+          "Multiclass Brier is the sum of squared class-probability errors averaged over records."
+        ],
+        "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/probability_engine/analyses/aggregate_metrics.csv"]
+      }
+    },
+    {
+      "id": "diagnostic_notes",
+      "label": "Deterministic diagnostic calculations and recommendations",
+      "path": "Ink_Tafel_Study/docs/model_improvement_diagnostic_20260821/REPORT_NOTES.md",
+      "query": {
+        "engine": "deterministic-calculation",
+        "language": "Arithmetic",
+        "sql": "WITH confusion(target_class, predicted_class, n) AS (VALUES ('Low','Low',61),('Low','Intermediate',3),('Low','High',0),('Intermediate','Low',16),('Intermediate','Intermediate',7),('Intermediate','High',2),('High','Low',3),('High','Intermediate',1),('High','High',4)) SELECT target_class || ' → ' || predicted_class AS route, n AS errors FROM confusion WHERE target_class <> predicted_class ORDER BY n DESC",
+        "description": "Derives error routes, class recalls, the majority-class baseline and oracle diagnostic ceiling from the frozen confusion matrix; synthesizes a narrow pre-registered experiment set.",
+        "executed_at": "2026-08-21T00:59:27+09:00",
+        "metric_definitions": [
+          "Error route count = corresponding off-diagonal confusion-matrix cell.",
+          "Perfect-High-gate ceiling holds current Low/Intermediate assignments fixed and uses modal labels only as an oracle diagnostic; it is not a performance estimate."
+        ],
+        "tables_used": [
+          "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv",
+          "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_record_aggregated.csv"
+        ]
+      }
+    },
+    {
+      "id": "active_workflow",
+      "label": "Active scientific workflow and reporting boundary",
+      "path": "WORKFLOW.md",
+      "query": {
+        "engine": "local-document",
+        "language": "Markdown",
+        "sql": "SELECT 'WORKFLOW.md' AS active_contract, 'CURRENT_MODEL.yaml' AS active_pointer",
+        "description": "Defines the active 97-record/80-group analysis chain, fold-local evaluation rules and post-selection reporting boundary.",
+        "executed_at": "2026-08-21T00:59:27+09:00",
+        "tables_used": ["WORKFLOW.md", "CURRENT_MODEL.yaml"]
+      }
+    }
+  ],
+  "package_info": {
+    "originUrl": "artifact://policy-v2-accuracy-improvement-diagnostic",
+    "controls": {"edit": false, "refresh": false}
+  }
+}

@@ -1,14 +1,13 @@
 """Auditable continuous-target construction for the Ink–Tafel study.
 
 This module deliberately reads frozen artifacts instead of importing either the
-legacy kNN monolith or the legacy current-conditioned package.  The complete
-selected model is inverted at exactly 2.0 mA cm^-2 inside each curve's observed
-current and potential support; the registered response is the local latent-
-kinetic Tafel slope at that potential.  Bootstrap draws provide a common
-uncertainty source for the fixed-current target.  Existing single-regime NUTS
-posteriors are retained for the two pre-registered slope sensitivities, while
-incomplete named PPC review is surfaced rather than silently treated as
-complete.
+legacy kNN monolith or the legacy current-conditioned package. The registered
+ML response is the calibrated Bayesian local-line apparent Tafel slope in the
+lowest-potential supported strictly increasing-current interval at
+``eta >= 0.15 V``. Records without a supported interval remain registered with
+a missing target; no selected-model or other fallback is permitted. Exact-2 mA
+functionals are retained only as audit diagnostics and never enter ML training.
+Incomplete named PPC review is surfaced rather than silently treated as complete.
 """
 
 from __future__ import annotations
@@ -46,8 +45,13 @@ TWO_REGIME_MODELS = {
 }
 SUPPORTED_MODELS = SINGLE_MODELS | TWO_REGIME_MODELS
 
-PRIMARY_TARGET = "b_refit_at_2mA_mV_dec"
-LOW_BRANCH_TARGET = "b_low_potential_mV_dec"
+EXACT_FIXED_CURRENT_TARGET = "b_refit_at_2mA_mV_dec"
+BAYESIAN_LOCAL_LINE_TARGET = "b_bayesian_local_line_mV_dec"
+PRIMARY_TARGET = BAYESIAN_LOCAL_LINE_TARGET
+# Compatibility aliases for legacy callers; neither denotes an active
+# selected-model low branch or the rejected first-supported v1 target.
+FIRST_SUPPORTED_TARGET = BAYESIAN_LOCAL_LINE_TARGET
+LOW_BRANCH_TARGET = BAYESIAN_LOCAL_LINE_TARGET
 SINGLE_REGIME_TARGET = "b_single_regime_mV_dec"
 
 
@@ -1103,6 +1107,19 @@ def _sample_candidate_gate(
 
     status = str(row.get("refit_candidate_status", "")).strip()
     is_potential_dependent = _as_bool(row.get("potential_dependent_supported"))
+    selected_model = str(row.get("selected_model", "")).strip()
+    if target_name == EXACT_FIXED_CURRENT_TARGET:
+        return (
+            (True, "diagnostic_selected_model_exact_current_evaluation")
+            if selected_model in SUPPORTED_MODELS
+            else (False, "unsupported_selected_model")
+        )
+    if target_name == LOW_BRANCH_TARGET:
+        if selected_model in SINGLE_MODELS and not is_potential_dependent:
+            return True, "eligible_selected_single_regime_posterior_slope"
+        if selected_model in TWO_REGIME_MODELS and is_potential_dependent:
+            return True, "eligible_selected_two_regime_low_potential_branch"
+        return False, "selected_model_branch_semantics_inconsistent"
     if status == "eligible_single_curve":
         if is_potential_dependent:
             return False, "single_curve_candidate_status_conflicts_with_selected_model"
@@ -1175,11 +1192,11 @@ def _make_target_registry(
     base_map = base.set_index(base["curve_id"].astype(str)).to_dict("index")
     audit_map = bayes_audit.set_index("curve_id").to_dict("index")
 
-    primary = _empty_target_frame(base, PRIMARY_TARGET, "primary")
+    primary = _empty_target_frame(base, EXACT_FIXED_CURRENT_TARGET, "diagnostic")
     exact_map = exact.set_index("curve_id").to_dict("index")
     for index, curve_id in primary["curve_id"].astype(str).items():
         candidate_passed, candidate_reason = _sample_candidate_gate(
-            base_map[curve_id], PRIMARY_TARGET
+            base_map[curve_id], EXACT_FIXED_CURRENT_TARGET
         )
         primary.loc[index, "sample_candidate_gate_passed"] = candidate_passed
         primary.loc[index, "sample_candidate_gate_reason"] = candidate_reason
@@ -1244,17 +1261,21 @@ def _make_target_registry(
             primary.loc[index, "calculation_method"] = (
                 "joint_posterior_complete_model_inversion_then_local_kinetic_slope_at_exact_2mA"
             )
-            primary.loc[index, "bayesian_status"] = "posterior_target_supported"
-            primary.loc[index, "posterior_target_supported"] = True
-            primary.loc[index, "formal_target_approved"] = _as_bool(
-                audit.get("formal_nuts_ppc_approved")
+            primary.loc[index, "bayesian_status"] = (
+                "diagnostic_posterior_target_supported_excluded_from_ml"
             )
+            primary.loc[index, "posterior_target_supported"] = True
+            primary.loc[index, "formal_target_approved"] = False
             primary.loc[index, "posterior_target_gap_reason"] = "complete"
             primary.loc[index, "posterior_evidence_id"] = audit.get("evidence_id", "")
             primary.loc[index, "posterior_summary_path"] = audit.get(
                 "posterior_summary_path", ""
             )
         elif _as_bool(primary.loc[index, "target_eligible"]):
+            primary.loc[index, "target_eligible"] = False
+            primary.loc[index, "target_value_mV_dec"] = np.nan
+            primary.loc[index, "target_interval_low_mV_dec"] = np.nan
+            primary.loc[index, "target_interval_high_mV_dec"] = np.nan
             primary.loc[index, "posterior_target_gap_reason"] = (
                 "current_selected_model_production_posterior_or_functional_target_missing"
             )
@@ -1264,8 +1285,8 @@ def _make_target_registry(
         raise ValueError("Bayesian target source has duplicated curve_ids")
     bayesian_map = bayesian.set_index(bayesian["curve_ids"].astype(str)).to_dict("index")
 
-    low_branch = _empty_target_frame(base, LOW_BRANCH_TARGET, "sensitivity_a")
-    single_only = _empty_target_frame(base, SINGLE_REGIME_TARGET, "sensitivity_b")
+    low_branch = _empty_target_frame(base, LOW_BRANCH_TARGET, "primary")
+    single_only = _empty_target_frame(base, SINGLE_REGIME_TARGET, "sensitivity_a")
     for curve_id, base_item in base_map.items():
         row_indexes = low_branch.index[low_branch["curve_id"].astype(str).eq(curve_id)]
         if len(row_indexes) != 1:
@@ -1289,13 +1310,19 @@ def _make_target_registry(
 
         bayes_item = bayesian_map.get(curve_id)
         audit = audit_map.get(curve_id, {})
-        posterior_value = _finite_float(audit.get("posterior_slope_mean_mV_dec"))
-        posterior_low = _finite_float(
-            audit.get("posterior_slope_interval_low_mV_dec")
-        )
-        posterior_high = _finite_float(
-            audit.get("posterior_slope_interval_high_mV_dec")
-        )
+        posterior_value = _finite_float(audit.get("posterior_slope_median_mV_dec"))
+        posterior_low = _finite_float(audit.get("posterior_slope_draw_hdi_low_mV_dec"))
+        posterior_high = _finite_float(audit.get("posterior_slope_draw_hdi_high_mV_dec"))
+        if not np.isfinite(posterior_value):
+            posterior_value = _finite_float(audit.get("posterior_slope_mean_mV_dec"))
+        if not np.isfinite(posterior_low):
+            posterior_low = _finite_float(
+                audit.get("posterior_slope_interval_low_mV_dec")
+            )
+        if not np.isfinite(posterior_high):
+            posterior_high = _finite_float(
+                audit.get("posterior_slope_interval_high_mV_dec")
+            )
         posterior_supported = bool(
             _as_bool(audit.get("formal_nuts_evidence_present"))
             and np.isfinite([posterior_value, posterior_low, posterior_high]).all()
@@ -1306,11 +1333,14 @@ def _make_target_registry(
         # archived 58-row table is only a historical value fallback; its PPC
         # flag is unbound to the current artifacts and can never confer formal
         # approval.
-        if single_gate:
+        if low_gate and not _as_bool(base_item.get("potential_dependent_supported")):
+            eligible_targets = (
+                (low_branch, single_only) if single_gate else (low_branch,)
+            )
             if posterior_supported:
                 named = _as_bool(audit.get("named_ppc_review_complete"))
                 formal = _as_bool(audit.get("formal_nuts_ppc_approved"))
-                for target in (low_branch, single_only):
+                for target in eligible_targets:
                     target.loc[index, "target_value_mV_dec"] = posterior_value
                     target.loc[index, "target_interval_low_mV_dec"] = posterior_low
                     target.loc[index, "target_interval_high_mV_dec"] = posterior_high
@@ -1327,7 +1357,7 @@ def _make_target_registry(
                         "selected_single_regime_model"
                     )
                     target.loc[index, "calculation_method"] = (
-                        "current_selected_single_regime_posterior_mean"
+                        "current_selected_single_regime_posterior_median"
                     )
                     target.loc[index, "bayesian_status"] = (
                         "posterior_target_supported"
@@ -1362,7 +1392,7 @@ def _make_target_registry(
                 if np.isfinite(list(candidate_values.values())).all():
                     legacy_values = candidate_values
             if legacy_values is not None:
-                for target in (low_branch, single_only):
+                for target in eligible_targets:
                     for column, value in legacy_values.items():
                         target.loc[index, column] = value
                     target.loc[index, "cohort"] = "reliable_single_regime"
@@ -1393,7 +1423,7 @@ def _make_target_registry(
                     )
                 continue
 
-            for target in (low_branch, single_only):
+            for target in eligible_targets:
                 target.loc[index, "exclusion_reason"] = (
                     "current_selected_model_production_posterior_missing"
                 )
@@ -1436,7 +1466,7 @@ def _make_target_registry(
                     "selected_model_bayesian_posterior_hdi_95"
                 )
                 low_branch.loc[index, "calculation_method"] = (
-                    "current_selected_two_regime_low_potential_posterior_mean"
+                    "current_selected_two_regime_low_potential_posterior_median"
                 )
                 low_branch.loc[index, "bayesian_status"] = "posterior_target_supported"
                 low_branch.loc[index, "posterior_target_supported"] = True
@@ -1485,7 +1515,11 @@ def _targets_wide(registry: pd.DataFrame) -> pd.DataFrame:
     )
     if wide["sample_record"].duplicated().any():
         raise ValueError("Canonical record metadata is inconsistent within sample_record")
-    for target_name in [PRIMARY_TARGET, LOW_BRANCH_TARGET, SINGLE_REGIME_TARGET]:
+    for target_name in [
+        EXACT_FIXED_CURRENT_TARGET,
+        LOW_BRANCH_TARGET,
+        SINGLE_REGIME_TARGET,
+    ]:
         subset = registry.loc[
             registry["target_name"].eq(target_name) & registry["target_eligible"]
         ].copy()
@@ -1618,7 +1652,7 @@ def _collect_posterior_functional_draws(
     bayes_audit: pd.DataFrame,
     registry: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Collect current production functional draws for primary-eligible curves."""
+    """Collect audit-only exact-2 mA functional draws."""
 
     columns = [
         "curve_id",
@@ -1634,9 +1668,9 @@ def _collect_posterior_functional_draws(
         "evidence_id",
         "uncertainty_source",
     ]
-    primary_curves = set(
+    exact_curves = set(
         registry.loc[
-            registry["target_name"].eq(PRIMARY_TARGET)
+            registry["target_name"].eq(EXACT_FIXED_CURRENT_TARGET)
             & registry["target_eligible"].map(_as_bool),
             "curve_id",
         ].astype(str)
@@ -1644,7 +1678,7 @@ def _collect_posterior_functional_draws(
     frames: list[pd.DataFrame] = []
     for item in bayes_audit.to_dict("records"):
         curve_id = str(item.get("curve_id", ""))
-        if curve_id not in primary_curves or not _as_bool(
+        if curve_id not in exact_curves or not _as_bool(
             item.get("formal_nuts_evidence_present")
         ):
             continue
@@ -1665,6 +1699,63 @@ def _collect_posterior_functional_draws(
     if result.duplicated(["sample_record", "posterior_draw_index"]).any():
         raise ValueError(
             "Posterior functional targets are not unique by record/draw; "
+            "resolve multi-curve sample selection before uncertainty scoring"
+        )
+    return result.sort_values(
+        ["posterior_draw_index", "sample_record", "curve_id"]
+    ).reset_index(drop=True)
+
+
+def _collect_posterior_slope_draws(
+    bayes_audit: pd.DataFrame,
+    registry: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collect the registered low-potential Bayesian slope posterior draws."""
+
+    columns = [
+        "curve_id",
+        "sample_record",
+        "model_name",
+        "chain",
+        "draw",
+        "posterior_draw_index",
+        "target_name",
+        "primary_slope_mV_dec",
+        "slope_low_mV_dec",
+        "slope_high_mV_dec",
+        "change_potential_relative_V",
+        "branch_semantics",
+        "posterior_source_variable",
+        "evidence_id",
+    ]
+    primary_curves = set(
+        registry.loc[
+            registry["target_name"].eq(PRIMARY_TARGET)
+            & registry["target_eligible"].map(_as_bool),
+            "curve_id",
+        ].astype(str)
+    )
+    frames: list[pd.DataFrame] = []
+    for item in bayes_audit.to_dict("records"):
+        curve_id = str(item.get("curve_id", ""))
+        if curve_id not in primary_curves or not _as_bool(
+            item.get("formal_nuts_evidence_present")
+        ):
+            continue
+        raw_path = str(item.get("slope_draws_path", "")).strip()
+        if not raw_path:
+            continue
+        frame = pd.read_csv(raw_path)
+        frame = frame.loc[frame["eligible"].map(_as_bool)].copy()
+        if frame.empty:
+            continue
+        frames.append(frame[columns])
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    result = pd.concat(frames, ignore_index=True)
+    if result.duplicated(["sample_record", "posterior_draw_index"]).any():
+        raise ValueError(
+            "Posterior slope targets are not unique by record/draw; "
             "resolve multi-curve sample selection before uncertainty scoring"
         )
     return result.sort_values(
@@ -1743,24 +1834,27 @@ def build_target_registry(
         .to_dict()
     )
     expected = {
-        PRIMARY_TARGET: config.expected_primary_eligible,
-        LOW_BRANCH_TARGET: config.expected_low_branch_eligible,
+        LOW_BRANCH_TARGET: config.expected_primary_eligible,
         SINGLE_REGIME_TARGET: config.expected_single_regime_eligible,
     }
-    if structural_counts != expected:
+    observed_ml_structural = {
+        name: int(structural_counts.get(name, 0)) for name in expected
+    }
+    if observed_ml_structural != expected:
         raise ValueError(
             "Structural target eligibility parity failed: "
-            f"observed={structural_counts}, expected={expected}"
+            f"observed={observed_ml_structural}, expected={expected}"
         )
     if registry.loc[registry["target_eligible"], "extrapolated"].any():
         raise ValueError("Eligible target registry contains an extrapolated value")
-    primary_eligible = registry.loc[
-        registry["target_name"].eq(PRIMARY_TARGET) & registry["target_eligible"]
+    exact_eligible = registry.loc[
+        registry["target_name"].eq(EXACT_FIXED_CURRENT_TARGET)
+        & registry["target_eligible"]
     ]
-    if not primary_eligible["observed_support"].all():
+    if len(exact_eligible) and not exact_eligible["observed_support"].all():
         raise ValueError("Eligible fixed-current target lacks observed support")
-    if not np.allclose(
-        primary_eligible["target_current_density_mA_cm2"].to_numpy(dtype=float),
+    if len(exact_eligible) and not np.allclose(
+        exact_eligible["target_current_density_mA_cm2"].to_numpy(dtype=float),
         config.fixed_current_density_mA_cm2,
     ):
         raise ValueError("Fixed-current registry contains a non-2.0 target coordinate")
@@ -1772,6 +1866,7 @@ def build_target_registry(
         "posterior_functional_draws": (
             output_dir / "posterior_functional_draws_at_2mA.csv.gz"
         ),
+        "posterior_slope_draws": output_dir / "posterior_slope_draws.csv.gz",
         "bayesian_audit": output_dir / "bayesian_audit.csv",
         "bayesian_pending_queue": output_dir / "bayesian_pending_queue.csv",
         "bayesian_artifact_inventory": output_dir / "bayesian_artifact_inventory.csv",
@@ -1788,6 +1883,10 @@ def build_target_registry(
         posterior_functional_draws,
         output_paths["posterior_functional_draws"],
     )
+    posterior_slope_draws = _collect_posterior_slope_draws(
+        bayes_audit, registry
+    )
+    _write_gzip_csv(posterior_slope_draws, output_paths["posterior_slope_draws"])
     bayes_audit.to_csv(output_paths["bayesian_audit"], index=False)
     queue.to_csv(output_paths["bayesian_pending_queue"], index=False)
     write_evidence_inventory(
@@ -1802,6 +1901,9 @@ def build_target_registry(
     eligible_registry = registry.loc[registry["target_eligible"]].copy()
     structural_registry = registry.loc[
         registry["target_structurally_eligible"]
+        & registry["target_name"].isin(
+            {PRIMARY_TARGET, SINGLE_REGIME_TARGET}
+        )
     ].copy()
     posterior_supported_counts = (
         eligible_registry.loc[eligible_registry["posterior_target_supported"]]
@@ -1835,7 +1937,7 @@ def build_target_registry(
     if not all_registered_targets_posterior_supported:
         blockers.append(
             "posterior_target_coverage_incomplete; run current selected-model NUTS "
-            "and its hash-bound chain/draw functional extraction for every eligible target"
+            "and its hash-bound chain/draw branch-slope extraction for every eligible ML target"
         )
     if not all_registered_targets_formally_approved:
         blockers.append("one_or_more_target_rows_lack_formal_bound_ppc_approval")
@@ -1886,6 +1988,12 @@ def build_target_registry(
             if len(posterior_functional_draws)
             else 0
         ),
+        "posterior_slope_draw_rows": int(len(posterior_slope_draws)),
+        "posterior_slope_draw_curves": int(
+            posterior_slope_draws["curve_id"].nunique()
+            if len(posterior_slope_draws)
+            else 0
+        ),
         "n_bayesian_evidence_sets_discovered": int(len(bayes_evidence)),
         "n_bayesian_sidecar_artifacts_hashed": int(
             sum(
@@ -1896,11 +2004,20 @@ def build_target_registry(
                     "netcdf_sha256",
                     "posterior_summary_sha256",
                     "ppc_plot_sha256",
+                    "slope_draws_sha256",
                     "functional_draws_sha256",
                 )
             )
         ),
-        "fixed_current_policy": {
+        "primary_target_policy": {
+            "target_name": PRIMARY_TARGET,
+            "single_regime_rule": "posterior slope_mV_dec median",
+            "two_regime_rule": "posterior slope_low_mV_dec median",
+            "two_regime_branch_selection": "model-coordinate low-potential branch",
+            "numeric_minimum_selection_forbidden": True,
+            "exact_2mA_role": "audit_only_excluded_from_ml",
+        },
+        "fixed_current_diagnostic_policy": {
             "exact_coordinate_mA_cm2": config.fixed_current_density_mA_cm2,
             "calculation": (
                 "bracketed complete-selected-model inversion in log10 current, "
@@ -1919,9 +2036,8 @@ def build_target_registry(
                 "Sample one whole bootstrap replicate per curve; do not sample "
                 "summary interval endpoints or current coordinates independently."
             ),
-            "single_regime_bayesian_draw_export": (
-                "not_materialized_by_this_adapter; NetCDF sidecars are hashed and "
-                "must be sampled chain/draw-synchronously in downstream uncertainty runs"
+            "primary_branch_slope_draw_export": (
+                "materialized chain/draw-synchronously from every selected-model NetCDF"
             ),
             "formal_fixed_current_functional_contract": (
                 "Every selected-model NetCDF is evaluated chain/draw-synchronously at "
@@ -1967,6 +2083,7 @@ def build_target_registry(
             "netcdf_path",
             "posterior_summary_path",
             "ppc_plot_path",
+            "slope_draws_path",
             "functional_draws_path",
         ):
             raw_path = str(item.get(column, "")).strip()

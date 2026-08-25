@@ -79,11 +79,14 @@ def test_approved_crosswalk_is_one_to_one_after_duplicate_exclusion() -> None:
     assert retained["doi_match"].all()
 
 
-def test_ir_three_state_and_fraction_parser() -> None:
-    assert _normalize_ir_status("是（明确）")[0] == "reported_corrected"
-    assert _normalize_ir_status("否")[0] == "reported_not_corrected"
-    assert _normalize_ir_status("未报告")[0] == "not_reported_or_unverifiable"
-    assert _normalize_ir_status("无法核实（全文不可访问）")[1] == "unverifiable"
+def test_ir_compensation_state_and_fraction_parser() -> None:
+    assert _normalize_ir_status("是（明确）") == ("corrected", "reported")
+    assert _normalize_ir_status("否") == ("not_corrected", "reported")
+    assert _normalize_ir_status("未报告") == ("not_corrected", "unreported")
+    assert _normalize_ir_status("无法核实（全文不可访问）") == (
+        "not_corrected",
+        "unverifiable",
+    )
     assert _parse_compensation_fraction("95%") == 0.95
     assert pd.isna(_parse_compensation_fraction("用的参比校准"))
 

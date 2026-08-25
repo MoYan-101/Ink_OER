@@ -252,6 +252,33 @@ def _write_complete_evidence(tmp_path: Path) -> tuple[Path, Path]:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
             with io.TextIOWrapper(compressed, encoding="utf-8", newline="") as handle:
                 functional.to_csv(handle, index=False)
+    slope_draws = pd.DataFrame(
+        {
+            "slope_schema_version": ["posterior-branch-slope-v1"] * 8000,
+            "curve_id": ["sr001"] * 8000,
+            "sample_record": [1] * 8000,
+            "model_name": ["linear"] * 8000,
+            "chain": np.repeat(np.arange(4), 2000),
+            "draw": np.tile(np.arange(2000), 4),
+            "posterior_draw_index": np.arange(8000),
+            "target_name": ["b_low_potential_mV_dec"] * 8000,
+            "primary_slope_mV_dec": [100.0] * 8000,
+            "slope_low_mV_dec": [100.0] * 8000,
+            "slope_high_mV_dec": [100.0] * 8000,
+            "change_potential_relative_V": [np.nan] * 8000,
+            "eligible": [True] * 8000,
+            "branch_semantics": ["single_regime_bayesian_slope"] * 8000,
+            "posterior_source_variable": ["slope_mV_dec"] * 8000,
+            "evidence_id": [prefix] * 8000,
+            "source_netcdf_sha256": [netcdf_sha256] * 8000,
+            "source_diagnostics_sha256": [diagnostics_sha256] * 8000,
+        }
+    )
+    slope_path = bayes / f"{prefix}_posterior_slope_draws.csv.gz"
+    with slope_path.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
+            with io.TextIOWrapper(compressed, encoding="utf-8", newline="") as handle:
+                slope_draws.to_csv(handle, index=False)
     config = tmp_path / "model_config.json"
     config.write_text(
         json.dumps(
@@ -271,6 +298,8 @@ def test_manual_ppc_overlay_is_persistent_and_hash_bound(tmp_path: Path) -> None
         [bayes], current_deterministic_config=config
     )
     assert evidence["formal_sampling_candidate"].sum() == 1
+    assert evidence.loc[0, "slope_draws_artifact_valid"]
+    assert evidence.loc[0, "posterior_slope_median_mV_dec"] == 100.0
     assert evidence.loc[0, "functional_target_supported"]
     assert evidence.loc[0, "functional_target_median_mV_dec"] == 100.0
     assert evidence.loc[0, "functional_target_mean_mV_dec"] == 100.0

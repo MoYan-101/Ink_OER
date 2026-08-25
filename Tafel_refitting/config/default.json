@@ -3,7 +3,7 @@
   "mapping_rule_version": "0703_ordered_partitions_v2_sheet85_zero_calibrated",
   "expected_workbook_sha256": "22caf24adf791f565b6151d43cf30d358f3b40b48cc274bebb38ab796162c97f",
   "expected_mapping_sha256": "2cd981ee984c399c68956717b8c9889f36049b1d52bda54041024bf254167924",
-  "expected_canonical_sha256": "981b56e4246c46c810dad472c37b0a7701ba5f041a12bad587c745ffaa0b56e4",
+  "expected_canonical_sha256": "7ca2c77d493c6c3ed0225f1d3da16c49d6dc68119fc9324779393087fbe30003",
   "source_sheet_count": 98,
   "expected_curve_count": 97,
   "excluded_curve_ids": ["sr050"],

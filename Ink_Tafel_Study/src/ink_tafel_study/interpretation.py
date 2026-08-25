@@ -125,8 +125,7 @@ class InterpretationConfig:
     permutation_repeats: int = 3
     required_scope: str = "alkaline"
     required_targets: tuple[str, ...] = (
-        "b_refit_at_2mA_mV_dec",
-        "b_low_potential_mV_dec",
+        "b_bayesian_local_line_mV_dec",
         "b_single_regime_mV_dec",
     )
     required_model_families: tuple[str, ...] = (
@@ -366,7 +365,9 @@ def _stratum_stability(
         metadata_columns.append("lab_group_confidence")
     metadata = records.loc[:, metadata_columns].copy()
     metadata["record_id"] = metadata["record_id"].astype(str)
-    merged = effects.merge(metadata, on="record_id", how="left", validate="many_to_one")
+    effects_for_merge = effects.copy()
+    effects_for_merge["record_id"] = effects_for_merge["record_id"].astype(str)
+    merged = effects_for_merge.merge(metadata, on="record_id", how="left", validate="many_to_one")
     valid = _valid_stratum(merged[column])
     if require_verified_lab:
         if "lab_group_confidence" not in merged:

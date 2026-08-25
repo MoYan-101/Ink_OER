@@ -1468,7 +1468,7 @@ def run_nested_evaluation(
     targets: pd.DataFrame | str | Path,
     output_dir: str | Path,
     *,
-    target_col: str = "b_refit_at_2mA_mV_dec",
+    target_col: str = "b_bayesian_local_line_mV_dec",
     target_name: str | None = None,
     scope: str = "alkaline",
     config: EvaluationConfig | None = None,

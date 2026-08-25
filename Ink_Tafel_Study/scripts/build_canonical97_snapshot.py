@@ -51,6 +51,7 @@ def main() -> None:
             "posterior_summary_path",
             "ppc_plot_path",
             "functional_draws_path",
+            "slope_draws_path",
             "ppc_review_path",
             "source_sample_record",
         ],
@@ -58,16 +59,41 @@ def main() -> None:
     )
     audit.to_csv(args.output_dir / "bayesian_audit.csv", index=False)
 
-    draws_path = args.output_dir / "posterior_draws_at_2mA.csv.gz"
-    draws = pd.read_csv(
-        args.formal_run / "targets" / "posterior_functional_draws_at_2mA.csv.gz",
+    slope_draws_path = args.output_dir / "posterior_slope_draws.csv.gz"
+    slope_draws = pd.read_csv(
+        args.formal_run / "targets" / "posterior_slope_draws.csv.gz",
         low_memory=False,
     ).drop(columns=["source_sample_record"], errors="ignore")
-    draws.to_csv(draws_path, index=False, compression="gzip")
+    slope_draws.to_csv(slope_draws_path, index=False, compression="gzip")
+    exact_source = (
+        args.formal_run / "targets" / "posterior_functional_draws_at_2mA.csv.gz"
+    )
+    if exact_source.is_file():
+        exact_draws = pd.read_csv(exact_source, low_memory=False).drop(
+            columns=["source_sample_record"], errors="ignore"
+        )
+        exact_draws.to_csv(
+            args.output_dir / "posterior_draws_at_2mA.csv.gz",
+            index=False,
+            compression="gzip",
+        )
     shutil.copy2(
         args.formal_run / "data" / "registered_panel_schema.csv",
         args.output_dir / "panel_schema.csv",
     )
+    ml_export = pd.read_csv(args.ml_export, nrows=5)
+    forbidden_ml_columns = sorted(
+        column
+        for column in ml_export.columns
+        if "exact_2ma" in column.lower()
+        or "b_refit_at_2ma" in column.lower()
+        or "target_current_density" in column.lower()
+    )
+    if forbidden_ml_columns:
+        raise ValueError(
+            "Exact-2 mA fields are forbidden from the v5 ML export: "
+            f"{forbidden_ml_columns}"
+        )
     shutil.copy2(args.ml_export, args.output_dir / "ml_ready.csv")
 
     qa = json.loads((args.formal_run / "targets" / "target_qa.json").read_text())
@@ -76,10 +102,10 @@ def main() -> None:
     qa["n_records"] = 97
     qa["n_curves"] = 97
     qa["electrolyte_counts"] = {"alkaline": 90, "acidic": 5, "neutral": 2}
+    master = pd.read_csv(args.output_dir / "master.csv", low_memory=False)
     qa["ir_status_counts"] = {
-        "reported_corrected": 38,
-        "reported_not_corrected": 18,
-        "not_reported_or_unverifiable": 41,
+        str(key): int(value)
+        for key, value in master["ir_correction_status"].value_counts().to_dict().items()
     }
     qa["best_available_dielectric_estimated_count"] = 31
     qa.pop("n_excluded_duplicate_curves", None)
@@ -87,9 +113,9 @@ def main() -> None:
     qa.pop("n_retained_modeling_curves", None)
     qa.pop("ppc_review_source", None)
     qa["source_mode"] = "canonical_97"
-    aggregate = qa.get("posterior_draw_aggregate", {})
+    aggregate = qa.get("posterior_slope_draw_aggregate", {})
     aggregate.pop("source_aggregate_path", None)
-    aggregate["source_aggregate_sha256"] = sha256_file(draws_path)
+    aggregate["source_aggregate_sha256"] = sha256_file(slope_draws_path)
     aggregate["mapping_policy"] = "canonical curve_id-to-record_id binding"
     aggregate.get("hard_checks", {}).pop("sr050_absent", None)
     (args.output_dir / "qa.json").write_text(
@@ -102,11 +128,14 @@ def main() -> None:
         "records and 97 unique curves, including record 42 = sr042_v1 and record "
         "43 = sr042_v2.\n\n"
         "- `master.csv`: complete, audit-rich canonical data.\n"
-        "- `ml_ready.csv`: compact 97-row best-available training export.\n"
+        "- `ml_ready.csv`: compact 97-row low-potential-slope training export.\n"
         "- `target_registry.csv`: all three registered Bayesian target definitions.\n"
-        "- `bayesian_targets.csv`: one-row-per-record exact-2 mA evidence summary.\n"
-        "- `posterior_draws_at_2mA.csv.gz`: draw-level uncertainty for 89 supported "
-        "exact-2 mA targets.\n"
+        "- `bayesian_targets.csv`: one-row-per-record low-potential target summary.\n"
+        "- `posterior_slope_draws.csv.gz`: draw-level primary-target uncertainty; "
+        "single-regime uses constant b and two-regime uses the model-coordinate "
+        "low-potential branch.\n"
+        "- `posterior_draws_at_2mA.csv.gz`: optional diagnostic/audit artifact only; "
+        "it is excluded from ML and readiness gates.\n"
         "- `feature_registry.csv` and `panel_schema.csv`: registered predictor policy.\n\n"
         "Formal evaluation remains blocked only by named manual PPC review.\n",
         encoding="utf-8",

@@ -143,8 +143,10 @@ FEATURES: dict[str, PhysicalFeature] = {
         "numeric",
         "conductive_agent",
     ),
-    # Five common solvents imply four independent coordinates.  Methanol is the
-    # fixed reference coordinate and is intentionally omitted.
+    # User-directed 2026-07-22 amendment: retain all five reported solvent
+    # fractions in composition panels, including methanol.  The five fractions
+    # remain sum-constrained; this is an explicit full-composition
+    # representation rather than a four-coordinate reference representation.
     "acetone_fraction": PhysicalFeature(
         "acetone_fraction", ("solvent_fraction_acetone", "F_acetone"), "numeric", "solvent_composition"
     ),
@@ -160,6 +162,12 @@ FEATURES: dict[str, PhysicalFeature] = {
     "isopropanol_fraction": PhysicalFeature(
         "isopropanol_fraction",
         ("solvent_fraction_isopropanol", "solvent_fraction_ipa", "F_isopropanol"),
+        "numeric",
+        "solvent_composition",
+    ),
+    "methanol_fraction": PhysicalFeature(
+        "methanol_fraction",
+        ("solvent_fraction_methanol", "F_methanol"),
         "numeric",
         "solvent_composition",
     ),
@@ -249,6 +257,7 @@ SOLVENT_COMPOSITION = (
     "water_fraction",
     "ethanol_fraction",
     "isopropanol_fraction",
+    "methanol_fraction",
 )
 # Registered sensitivity features.  Drying method/temperature/time are omitted
 # from modeling because their primary-scope missing ratios are 72--92%.  The

@@ -1,4 +1,4 @@
-"""Chain/draw-synchronous fixed-current targets from selected-model NetCDFs.
+"""Chain/draw-synchronous target sidecars from selected-model NetCDFs.
 
 This module is executed with the independently locked ``Tafel_refitting``
 environment, which supplies ArviZ/xarray for NetCDF reads.  The numerical
@@ -25,6 +25,8 @@ from .targets import fixed_current_slope
 
 FUNCTIONAL_SCHEMA_VERSION = "posterior-functional-target-v1"
 FUNCTIONAL_SUFFIX = "_functional_targets_2mA.csv.gz"
+SLOPE_SCHEMA_VERSION = "posterior-branch-slope-v1"
+SLOPE_SUFFIX = "_posterior_slope_draws.csv.gz"
 
 POSTERIOR_PARAMETER_COLUMNS: dict[str, dict[str, str]] = {
     "linear": {"a": "a", "log_m": "log_m"},
@@ -169,6 +171,70 @@ def evaluate_posterior_draw_frame(
     return pd.DataFrame(rows)
 
 
+def evaluate_posterior_slope_draw_frame(
+    posterior: pd.DataFrame,
+    *,
+    curve_id: str,
+    sample_record: int,
+    model_name: str,
+) -> pd.DataFrame:
+    """Return the registered Bayesian low-potential slope for every draw.
+
+    Constant-kinetic-slope models contribute ``slope_mV_dec``.  Two-regime
+    models contribute the model-coordinate low-potential branch
+    ``slope_low_mV_dec``; the numerical minimum of the two branches is never
+    substituted.  The high-potential branch and change-point coordinate are
+    retained as diagnostics.
+    """
+
+    required = {"chain", "draw"}
+    if model_name in {"linear", "paper_single_plateau", "single_background_plateau"}:
+        required.add("log_m")
+    elif model_name in {"two_regime_plateau", "two_regime_background_plateau"}:
+        required.update({"log_m1", "log_m2", "change_potential_relative_V"})
+    else:
+        raise ValueError(f"Unsupported posterior model: {model_name}")
+    missing = sorted(required - set(posterior.columns))
+    if missing:
+        raise KeyError(f"Posterior frame is missing branch-slope variables: {missing}")
+    if posterior.duplicated(["chain", "draw"]).any():
+        raise ValueError("Posterior chain/draw coordinates must be unique")
+
+    ordered = posterior.sort_values(["chain", "draw"]).reset_index(drop=True)
+    if "log_m" in required:
+        primary = 1000.0 / np.exp(ordered["log_m"].to_numpy(dtype=float))
+        high = primary.copy()
+        change = np.full(len(ordered), np.nan)
+        semantics = "single_regime_bayesian_slope"
+        source_variable = "slope_mV_dec"
+    else:
+        primary = 1000.0 / np.exp(ordered["log_m1"].to_numpy(dtype=float))
+        high = 1000.0 / np.exp(ordered["log_m2"].to_numpy(dtype=float))
+        change = ordered["change_potential_relative_V"].to_numpy(dtype=float)
+        semantics = "two_regime_low_potential_branch"
+        source_variable = "slope_low_mV_dec"
+    eligible = np.isfinite(primary) & (primary > 0)
+    return pd.DataFrame(
+        {
+            "slope_schema_version": SLOPE_SCHEMA_VERSION,
+            "curve_id": str(curve_id),
+            "sample_record": int(sample_record),
+            "model_name": model_name,
+            "chain": ordered["chain"].astype(int),
+            "draw": ordered["draw"].astype(int),
+            "posterior_draw_index": np.arange(len(ordered), dtype=int),
+            "target_name": "b_low_potential_mV_dec",
+            "primary_slope_mV_dec": primary,
+            "slope_low_mV_dec": primary,
+            "slope_high_mV_dec": high,
+            "change_potential_relative_V": change,
+            "eligible": eligible,
+            "branch_semantics": semantics,
+            "posterior_source_variable": source_variable,
+        }
+    )
+
+
 def extract_functional_target_artifact(
     *,
     run_dir: Path,
@@ -249,13 +315,34 @@ def extract_functional_target_artifact(
     draws["extractor_sha256"] = sha256_file(Path(__file__).resolve())
 
     output = diagnostics_path.parent / f"{evidence_id}{FUNCTIONAL_SUFFIX}"
-    _write_gzip_csv(draws, output)
+    if not output.is_file():
+        _write_gzip_csv(draws, output)
+
+    slope_draws = evaluate_posterior_slope_draw_frame(
+        posterior,
+        curve_id=curve_id,
+        sample_record=int(fit_row["sample_record"]),
+        model_name=model_name,
+    )
+    slope_draws["evidence_id"] = evidence_id
+    slope_draws["source_netcdf_sha256"] = sha256_file(netcdf_path)
+    slope_draws["source_diagnostics_sha256"] = sha256_file(diagnostics_path)
+    slope_draws["deterministic_workflow_tree_sha256"] = str(
+        diagnostics.get("deterministic_run_workflow_tree_sha256", "")
+    )
+    slope_draws["extractor_sha256"] = sha256_file(Path(__file__).resolve())
+    slope_output = diagnostics_path.parent / f"{evidence_id}{SLOPE_SUFFIX}"
+    if not slope_output.is_file():
+        _write_gzip_csv(slope_draws, slope_output)
     return output
 
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Extract chain/draw-synchronous 2 mA functional targets"
+        description=(
+            "Extract chain/draw-synchronous Bayesian branch slopes and the "
+            "audit-only 2 mA functional target"
+        )
     )
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--diagnostics", type=Path, required=True)

@@ -14,7 +14,7 @@ def score_functional_target_draws(
     target_draws: pd.DataFrame | str | Path,
     output_dir: str | Path,
     *,
-    target_name: str = "b_refit_at_2mA_mV_dec",
+    target_name: str = "b_bayesian_local_line_mV_dec",
     max_draws: int = 100,
     random_seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -32,10 +32,17 @@ def score_functional_target_draws(
     )
     draws = target_draws.copy() if isinstance(target_draws, pd.DataFrame) else pd.read_csv(target_draws)
     required_oof = {"record_id", "panel", "model", "predicted_mV_dec"}
-    slope_column = (
-        "local_slope_mV_dec"
-        if "local_slope_mV_dec" in draws.columns
-        else "kinetic_slope_mV_dec"
+    slope_column = next(
+        (
+            column
+            for column in (
+                "primary_slope_mV_dec",
+                "local_slope_mV_dec",
+                "kinetic_slope_mV_dec",
+            )
+            if column in draws.columns
+        ),
+        "",
     )
     draw_column = (
         "posterior_draw_index"
@@ -132,9 +139,9 @@ def score_functional_target_draws(
         "draw_ids": [int(value) for value in selected_draws],
         "synchronized_by": draw_column,
         "slope_semantics": (
-            "local_kinetic_dE_dlog10j_at_complete_model_fixed_current_potential"
-            if slope_column == "local_slope_mV_dec"
-            else "legacy_kinetic_slope_fallback"
+            "selected_model_constant_slope_or_model_coordinate_low_potential_branch"
+            if slope_column == "primary_slope_mV_dec"
+            else "legacy_functional_target_draw_fallback"
         ),
         "method_boundary": "score-level target uncertainty; models are not retrained for every draw",
     }

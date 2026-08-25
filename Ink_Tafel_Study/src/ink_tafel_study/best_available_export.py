@@ -9,18 +9,11 @@ from typing import Iterable
 
 import pandas as pd
 
+from .features import is_target_like_column
 
-EXACT_TARGET = "b_refit_at_2mA_mV_dec"
-FALLBACK_TARGET = "b_single_regime_mV_dec"
-EXACT_SOURCE = "exact_2mA_complete_model"
-FALLBACK_SOURCE = "single_regime_posterior_slope"
-EXPECTED_FALLBACK_IDS = [23, 45, 46, 47, 48, 50, 74, 91]
+PRIMARY_TARGET = "b_bayesian_local_line_mV_dec"
+PRIMARY_SOURCE = "calibrated_bayesian_local_line_eta015_contiguous_increase_window_mixture"
 EXPECTED_EXCLUDED_IDS: list[int] = []
-CURRENT_UNIT_UNRESOLVED_REASON = "incompatible_current_unit"
-EXTRAPOLATION_REASONS = {
-    "fixed_current_outside_observed_support",
-    "selected_model_does_not_support_current_within_potential_range",
-}
 
 
 def _sha256(path: Path) -> str:
@@ -53,68 +46,38 @@ def _target_slice(registry: pd.DataFrame, target_name: str, prefix: str) -> pd.D
 def build_best_available_target_audit(
     records: pd.DataFrame, target_registry: pd.DataFrame
 ) -> pd.DataFrame:
-    exact = _target_slice(target_registry, EXACT_TARGET, "exact_")
-    fallback = _target_slice(target_registry, FALLBACK_TARGET, "single_")
+    primary = _target_slice(target_registry, PRIMARY_TARGET, "primary_")
     audit = records[
         ["record_id", "curve_id", "electrolyte_scope", "row_data_quality_pass"]
-    ].merge(exact, on="record_id", how="left", validate="one_to_one")
-    audit = audit.merge(fallback, on="record_id", how="left", validate="one_to_one")
-    if not audit["curve_id"].eq(audit["exact_curve_id"]).all():
-        raise ValueError("Exact-target curve IDs do not match canonical records")
-    if not audit["curve_id"].eq(audit["single_curve_id"]).all():
-        raise ValueError("Single-regime curve IDs do not match canonical records")
+    ].merge(primary, on="record_id", how="left", validate="one_to_one")
+    if not audit["curve_id"].eq(audit["primary_curve_id"]).all():
+        raise ValueError("Bayesian local-line target curve IDs do not match canonical records")
 
-    exact_available = (
-        audit["exact_target_eligible"].fillna(False).astype(bool)
-        & audit["exact_posterior_target_supported"].fillna(False).astype(bool)
-        & audit["exact_target_value_mV_dec"].notna()
+    primary_available = (
+        audit["primary_target_eligible"].fillna(False).astype(bool)
+        & audit["primary_posterior_target_supported"].fillna(False).astype(bool)
+        & audit["primary_target_value_mV_dec"].notna()
     )
-    fallback_available = (
-        audit["single_target_eligible"].fillna(False).astype(bool)
-        & audit["single_posterior_target_supported"].fillna(False).astype(bool)
-        & audit["single_target_value_mV_dec"].notna()
-    )
-    use_fallback = ~exact_available & fallback_available
-
-    audit["ml_training_eligible_best_available"] = (
+    audit["ml_training_eligible_bayesian_local_line"] = (
         audit["row_data_quality_pass"].fillna(False).astype(bool)
-        & (exact_available | use_fallback)
+        & primary_available
     )
-    audit["target_source"] = pd.NA
-    audit.loc[exact_available, "target_source"] = EXACT_SOURCE
-    audit.loc[use_fallback, "target_source"] = FALLBACK_SOURCE
-    audit["exact_2mA_supported"] = exact_available.astype(int)
-    audit["single_regime_fallback_used"] = use_fallback.astype(int)
-    audit["target_is_current_conditioned"] = exact_available.astype(int)
-    audit["target_current_density_mA_cm2"] = audit[
-        "exact_target_current_density_mA_cm2"
-    ].where(exact_available)
-    audit["exact_2mA_gap_reason"] = audit["exact_exclusion_reason"].where(~exact_available)
-    audit["target_extrapolation_required"] = (
-        use_fallback & audit["exact_2mA_gap_reason"].isin(EXTRAPOLATION_REASONS)
-    ).astype(int)
-    audit["current_unit_conversion_required"] = (
-        use_fallback & audit["exact_2mA_gap_reason"].eq(CURRENT_UNIT_UNRESOLVED_REASON)
-    ).astype(int)
-
-    for output, exact_column, fallback_column in (
+    audit["target_source"] = PRIMARY_SOURCE
+    for output, source_column in (
         (
-            "y_tafel_bayesian_best_available_mV_dec",
-            "exact_target_value_mV_dec",
-            "single_target_value_mV_dec",
+            "y_tafel_bayesian_local_line_mV_dec",
+            "primary_target_value_mV_dec",
         ),
         (
-            "y_tafel_bayesian_best_available_interval_low_mV_dec",
-            "exact_target_interval_low_mV_dec",
-            "single_target_interval_low_mV_dec",
+            "y_tafel_bayesian_local_line_interval_low_mV_dec",
+            "primary_target_interval_low_mV_dec",
         ),
         (
-            "y_tafel_bayesian_best_available_interval_high_mV_dec",
-            "exact_target_interval_high_mV_dec",
-            "single_target_interval_high_mV_dec",
+            "y_tafel_bayesian_local_line_interval_high_mV_dec",
+            "primary_target_interval_high_mV_dec",
         ),
     ):
-        audit[output] = audit[exact_column].where(exact_available, audit[fallback_column])
+        audit[output] = audit[source_column].where(primary_available)
 
     return audit
 
@@ -125,7 +88,7 @@ def build_best_available_export(
     primary_flat: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, object]]:
     audit = build_best_available_target_audit(records, target_registry)
-    eligible = audit.loc[audit["ml_training_eligible_best_available"]].copy()
+    eligible = audit.loc[audit["ml_training_eligible_bayesian_local_line"]].copy()
 
     old_identifier_and_target_columns = {
         "record_uid",
@@ -144,7 +107,10 @@ def build_best_available_export(
         "y_tafel_bayesian_primary_interval_high_mV_dec",
     }
     feature_columns = [
-        column for column in primary_flat.columns if column not in old_identifier_and_target_columns
+        column
+        for column in primary_flat.columns
+        if column not in old_identifier_and_target_columns
+        and not is_target_like_column(column)
     ]
     missing_features = sorted(set(feature_columns) - set(records.columns))
     if missing_features:
@@ -163,19 +129,9 @@ def build_best_available_export(
     ]
     target_columns = [
         "target_source",
-        "y_tafel_bayesian_best_available_mV_dec",
-        "y_tafel_bayesian_best_available_interval_low_mV_dec",
-        "y_tafel_bayesian_best_available_interval_high_mV_dec",
-        "exact_2mA_supported",
-        "single_regime_fallback_used",
-        "target_is_current_conditioned",
-        "target_current_density_mA_cm2",
-        "exact_2mA_gap_reason",
-        "target_extrapolation_required",
-        "current_unit_conversion_required",
-        "exact_target_value_mV_dec",
-        "exact_target_interval_low_mV_dec",
-        "exact_target_interval_high_mV_dec",
+        "y_tafel_bayesian_local_line_mV_dec",
+        "y_tafel_bayesian_local_line_interval_low_mV_dec",
+        "y_tafel_bayesian_local_line_interval_high_mV_dec",
     ]
     training = records[identifiers + feature_columns].merge(
         eligible[["record_id"] + target_columns],
@@ -187,11 +143,8 @@ def build_best_available_export(
         "record_id"
     ).reset_index(drop=True)
 
-    fallback_ids = training.loc[
-        training["single_regime_fallback_used"].eq(1), "record_id"
-    ].astype(int).tolist()
     excluded_ids = audit.loc[
-        ~audit["ml_training_eligible_best_available"], "record_id"
+        ~audit["ml_training_eligible_bayesian_local_line"], "record_id"
     ].astype(int).tolist()
     scope_counts = {
         str(key): int(value)
@@ -206,26 +159,22 @@ def build_best_available_export(
         "all_training_targets_complete": bool(
             training[
                 [
-                    "y_tafel_bayesian_best_available_mV_dec",
-                    "y_tafel_bayesian_best_available_interval_low_mV_dec",
-                    "y_tafel_bayesian_best_available_interval_high_mV_dec",
+                    "y_tafel_bayesian_local_line_mV_dec",
+                    "y_tafel_bayesian_local_line_interval_low_mV_dec",
+                    "y_tafel_bayesian_local_line_interval_high_mV_dec",
                 ]
             ].notna().all().all()
         ),
-        "exact_target_count_is_89": int(training["exact_2mA_supported"].sum()) == 89,
-        "fallback_target_count_is_8": int(training["single_regime_fallback_used"].sum()) == 8,
-        "fallback_ids_match_policy": fallback_ids == EXPECTED_FALLBACK_IDS,
+        "all_targets_use_bayesian_local_line_policy": training["target_source"].eq(
+            PRIMARY_SOURCE
+        ).all(),
+        "exact_2mA_columns_absent": not any(
+            "exact_2ma" in column.lower() or "b_refit_at_2ma" in column.lower()
+            for column in training.columns
+        ),
         "excluded_ids_match_policy": excluded_ids == EXPECTED_EXCLUDED_IDS,
         "scope_counts_match_policy": scope_counts
         == {"alkaline": 90, "acidic": 5, "neutral": 2},
-        "extrapolation_ids_match_policy": training.loc[
-            training["target_extrapolation_required"].eq(1), "record_id"
-        ].astype(int).tolist()
-        == [23, 50, 74, 91],
-        "current_unit_conversion_ids_match_policy": training.loc[
-            training["current_unit_conversion_required"].eq(1), "record_id"
-        ].astype(int).tolist()
-        == [45, 46, 47, 48],
     }
     if not all(checks.values()):
         raise ValueError(f"Best-available export QA failed: {checks}")
@@ -239,7 +188,6 @@ def build_best_available_export(
             for key, value in training["target_source"].value_counts().to_dict().items()
         },
         "electrolyte_scope_counts": scope_counts,
-        "fallback_record_ids": fallback_ids,
         "excluded_record_ids": excluded_ids,
         "checks": checks,
         "formal_use_allowed": False,
@@ -287,32 +235,23 @@ def write_export(
     shutil.copy2(inputs["target_registry"], output_dir / "target_registry.csv")
     qa_path.write_text(json.dumps(qa, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    readme = """# All-electrolyte best-available ML export
+    readme = """# All-electrolyte Bayesian low-potential-slope ML export
 
-This sensitivity-training export extends the registered exact-2 mA primary
-dataset without redefining the primary scientific target.
+This export uses one target definition for all 97 records:
 
-- Exact complete-model 2 mA posterior target is used whenever supported (89 rows).
-- Otherwise, an eligible Bayesian single-regime posterior slope is used (8 rows).
-- Total: 97 rows = 90 alkaline + 5 acidic + 2 neutral.
-- Fallback records: 23, 45, 46, 47, 48, 50, 74, 91.
-- Record 80 now uses the revised linear fit after the user-confirmed Sheet85
-  digitization axis-zero calibration; all 8,000 posterior draws support 2 mA.
+- selected single-regime models contribute their posterior constant slope;
+- selected two-regime models contribute the model-coordinate low-potential
+  branch posterior slope;
+- the stored value is the posterior median and its 95% draw interval.
 
-For the continuous exact-2 mA response, categorical Tafel-regime probability
-is audit-only. Records 2, 7, 22, 31, 37, and 59 are therefore retained because
-their complete-model exact-2 mA posterior functionals have full draw support.
-
-`target_source`, `exact_2mA_supported`, `target_extrapolation_required`, and
-`current_unit_conversion_required` must remain in the audit trail. IDs 45--48
-are unit-unresolved fallbacks, not extrapolation cases. IDs 23, 50, 74, and 91
-would require extrapolation or leaving the supported complete-model domain to
-obtain an exact 2 mA target.
+The exact-2 mA functional target is not present in this ML export and is not a
+fallback, eligibility gate, or current-conditioned training label. It remains
+available only in the canonical diagnostic/audit package.
 
 Use `registered_panel_schema.csv` and `feature_registry.csv` from the sibling
 `Data_ink_Tafel_ML_ready_0718` package to select predictors. This export is for
 the all-electrolyte/best-available sensitivity analysis. The registered primary
-analysis remains alkaline exact-2 mA. Named manual PPC review is still required
+analysis is the alkaline low-potential-slope cohort. Named manual PPC review is still required
 before formal performance claims.
 """
     (output_dir / "README.md").write_text(readme, encoding="utf-8")

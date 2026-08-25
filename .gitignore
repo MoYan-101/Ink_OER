@@ -14,6 +14,7 @@ env/
 # Rebuildable workflow artifacts and local snapshots
 outputs/
 backups/
+/archive/
 Data_preprocessing/outputs/
 KNN_refit_58/outputs/
 KNN_refit_58/refit_runs/
@@ -40,6 +41,9 @@ Thumbs.db
 
 # Transfer archives
 *.zip
+
+# Local build workspaces
+.tmp_*/
 
 # Ink formulation–Tafel study v2 generated runs
 Ink_Tafel_Study/outputs/

@@ -35,11 +35,16 @@ def _concat_nested(directory: Path, filename: str) -> pd.DataFrame:
 def _target_counts(targets: pd.DataFrame) -> list[str]:
     lines: list[str] = []
     if {"target_name", "target_value_mV_dec"}.issubset(targets):
-        for target, frame in targets.groupby("target_name", sort=False):
+        ml_targets = targets.loc[
+            targets["target_name"].astype(str).isin(
+                {"b_bayesian_local_line_mV_dec"}
+            )
+        ]
+        for target, frame in ml_targets.groupby("target_name", sort=False):
             n = pd.to_numeric(frame["target_value_mV_dec"], errors="coerce").notna().sum()
             lines.append(f"- `{target}`: {n} eligible records")
     else:
-        for target in ("b_refit_at_2mA_mV_dec", "b_low_potential_mV_dec", "b_single_regime_mV_dec"):
+        for target in ("b_bayesian_local_line_mV_dec",):
             if target in targets:
                 n = pd.to_numeric(targets[target], errors="coerce").notna().sum()
                 lines.append(f"- `{target}`: {n} eligible records")
@@ -218,8 +223,19 @@ def build_report(run_dir: str | Path, *, smoke: bool = False) -> tuple[Path, Pat
                 f"- `{property_name}`: {strict}/{n_records} strict source-backed "
                 f"({ab} A/B); {best}/{n_records} best-available numeric values"
             )
+    detailed_property_provenance = bool(property_coverage_lines) or (
+        "authoritative_measurement_rows" in property_proxy_qa
+    )
     if not property_coverage_lines:
-        property_coverage_lines = ["- Property source audit unavailable"]
+        property_coverage_lines = [
+            "- Core solvent-property proxies complete: "
+            f"{property_proxy_qa.get('records_with_all_three_core_proxies', 0)}/{n_records}",
+            "- All four best-available property values complete: "
+            f"{property_proxy_qa.get('records_with_all_four_best_available_values', 0)}/{n_records}",
+            "- Best-available dielectric provenance: "
+            f"{property_proxy_qa.get('best_available_dielectric_strict_records', 0)} strict and "
+            f"{property_proxy_qa.get('best_available_dielectric_estimated_records', 0)} explicitly estimated records",
+        ]
     dielectric_endpoints = property_proxy_qa.get(
         "dielectric_estimator_endpoint_parameters", {}
     )
@@ -248,6 +264,64 @@ def build_report(run_dir: str | Path, *, smoke: bool = False) -> tuple[Path, Pat
                 status = bayes[status_column].astype(str).str.lower()
                 bayesian_approved = int(status.str.contains("approved").sum())
                 bayesian_pending = int(status.str.contains("pending|missing|incomplete", regex=True).sum())
+
+    ir_counts = (
+        records["ir_correction_status"].astype(str).value_counts().to_dict()
+        if "ir_correction_status" in records
+        else {}
+    )
+    if {"corrected", "not_corrected"} <= set(ir_counts):
+        ir_summary = (
+            f"{int(ir_counts.get('corrected', 0))} corrected and "
+            f"{int(ir_counts.get('not_corrected', 0))} not corrected"
+        )
+        ir_blocker_line = (
+            "- iR compensation state follows `DATA0718-IR-SEM-001`: "
+            "38 corrected and 59 not corrected. Raw reporting evidence remains "
+            "separate, including Record 28's inaccessible-full-text state."
+        )
+    else:
+        ir_summary = (
+            f"{int(ir_counts.get('reported_corrected', 0))} corrected, "
+            f"{int(ir_counts.get('reported_not_corrected', 0))} reported not corrected, and "
+            f"{int(ir_counts.get('not_reported_or_unverifiable', 0))} not reported/unverifiable"
+        )
+        ir_blocker_line = (
+            "- Forty-one records retain the reviewed "
+            "`not_reported_or_unverifiable` iR state; they are not recoded as "
+            "uncorrected."
+        )
+
+    if detailed_property_provenance:
+        property_provenance_detail = f"""
+- Registered measurement/reference rows: {property_proxy_qa.get('authoritative_measurement_rows', 0)}
+- Measurement rows with a frozen local raw-file hash: {property_proxy_qa.get('measurement_rows_with_frozen_raw_sha256', 0)}; explicitly hash-pending rows: {property_proxy_qa.get('measurement_rows_with_explicit_hash_pending', 0)}
+- Canonical composition-property rows: {property_proxy_qa.get('canonical_composition_property_rows', 0)}
+- Record-property rows: {property_proxy_qa.get('record_property_rows', 0)}
+- Core A/B coverage: {property_proxy_qa.get('core_A_or_B_values', 0)}/{property_proxy_qa.get('core_A_or_B_expected', 291)}
+- Traceable dielectric coverage: {property_proxy_qa.get('dielectric_strict_source_backed_values', 0)}/{n_records}, including {property_proxy_qa.get('dielectric_A_or_B_values', 0)} A/B and {property_proxy_qa.get('dielectric_C_values', 0)} C cells
+- Fully hash-frozen dielectric cells: {property_proxy_qa.get('fully_hash_frozen_strict_values_by_property', {}).get('dielectric_constant', 0)}/{n_records}; hash-pending traceable cells: {property_proxy_qa.get('dielectric_strict_values_with_hash_pending', 0)}
+- Best-available numeric coverage: {property_proxy_qa.get('best_available_record_property_values', 0)}/{property_proxy_qa.get('best_available_expected', 388)}
+- Legacy discrepancies requiring review: {property_proxy_qa.get('legacy_discrepancies', 0)}/{len(legacy_property_comparison)}
+{dielectric_endpoint_line}
+- IPA Bruggeman validation: MAPE {property_proxy_qa.get('ipa_dielectric_estimate_validation', {}).get('mape_percent', float('nan')):.2f}% and maximum point error {property_proxy_qa.get('ipa_dielectric_estimate_validation', {}).get('maximum_single_point_error_percent', float('nan')):.2f}%
+""".strip()
+    else:
+        property_provenance_detail = (
+            "- Detailed measurement/source registries are not duplicated in this compact run; "
+            "the canonical property QA summary and registered panel gate are authoritative here."
+        )
+    property_delivery_lines: list[str] = []
+    if property_workbook_status:
+        property_delivery_lines.append(
+            f"- Review workbook: `{property_workbook_status.get('status', 'not_attempted')}`"
+        )
+    if "solvent_property_full_acceptance_passed" in curation_qa:
+        property_delivery_lines.append(
+            "- Full solvent-property deliverable acceptance: "
+            f"`{curation_qa.get('solvent_property_full_acceptance_passed')}`; blockers: "
+            f"`{json.dumps(curation_qa.get('solvent_property_acceptance_blockers', []), ensure_ascii=False)}`"
+        )
 
     ink_comparison_delta = delta
     property_core_delta = pd.DataFrame()
@@ -331,7 +405,7 @@ The study is associational and predictive. Cross-literature data alone cannot es
 - Primary alkaline records in the canonical registry: {alkaline}
 - Resolved publication groups: {unique_publications}
 - Publications with a verified laboratory assignment: {verified_labs}
-- iR correction: schema reserved; unknown values remain unknown and no numerical correction is inferred
+- Reviewed iR evidence states: {ir_summary}; unknown values remain unknown and no numerical correction is inferred
 - Curation QA status: `{curation_qa.get('status', 'unavailable')}`
 
 Until laboratory assignments are independently verified, publication/recipe-connected holdout is valid but cannot be described as a definitive lab-held-out test.
@@ -342,22 +416,13 @@ The legacy workbook is retained for cross-checking and was not overwritten. Pred
 
 {chr(10).join(property_coverage_lines)}
 
-- Registered measurement/reference rows: {property_proxy_qa.get('authoritative_measurement_rows', 0)}
-- Measurement rows with a frozen local raw-file hash: {property_proxy_qa.get('measurement_rows_with_frozen_raw_sha256', 0)}; explicitly hash-pending rows: {property_proxy_qa.get('measurement_rows_with_explicit_hash_pending', 0)}
-- Canonical composition-property rows: {property_proxy_qa.get('canonical_composition_property_rows', 0)}
-- Record-property rows: {property_proxy_qa.get('record_property_rows', 0)}
-- Core A/B coverage: {property_proxy_qa.get('core_A_or_B_values', 0)}/{property_proxy_qa.get('core_A_or_B_expected', 291)}
-- Traceable dielectric coverage: {property_proxy_qa.get('dielectric_strict_source_backed_values', 0)}/{n_records}, including {property_proxy_qa.get('dielectric_A_or_B_values', 0)} A/B and {property_proxy_qa.get('dielectric_C_values', 0)} C cells; the two methanol/water cells are hash-backed Smith Figure 2 reconstructions kept at C tier
-- Fully hash-frozen dielectric cells: {property_proxy_qa.get('fully_hash_frozen_strict_values_by_property', {}).get('dielectric_constant', 0)}/{n_records}; {property_proxy_qa.get('dielectric_strict_values_with_hash_pending', 0)} traceable dielectric cells still depend on Petong/Uosaki primary files whose local SHA256 is pending
-- Best-available numeric coverage: {property_proxy_qa.get('best_available_record_property_values', 0)}/{property_proxy_qa.get('best_available_expected', 388)}
-- Legacy discrepancies requiring review: {property_proxy_qa.get('legacy_discrepancies', 0)}/{len(legacy_property_comparison)}
-{dielectric_endpoint_line}
-- IPA Bruggeman validation: MAPE {property_proxy_qa.get('ipa_dielectric_estimate_validation', {}).get('mape_percent', float('nan')):.2f}% and maximum point error {property_proxy_qa.get('ipa_dielectric_estimate_validation', {}).get('maximum_single_point_error_percent', float('nan')):.2f}%; estimated panel status `{property_proxy_qa.get('estimated_panel_model_use_status', 'unavailable')}`
+{property_provenance_detail}
+
+- Estimated dielectric panel status: `{property_proxy_qa.get('estimated_panel_model_use_status', 'unavailable')}`
 - `context_plus_property_proxy_core`: `{property_panel_status['context_plus_property_proxy_core']}`
 - `context_plus_property_proxy_4p_source_backed`: `{property_panel_status['context_plus_property_proxy_4p_source_backed']}`
 - `context_plus_property_proxy_4p_estimated`: `{property_panel_status['context_plus_property_proxy_4p_estimated']}`
-- Review workbook: `{property_workbook_status.get('status', 'not_attempted')}`
-- Full solvent-property deliverable acceptance: `{curation_qa.get('solvent_property_full_acceptance_passed', False)}`; blockers: `{json.dumps(curation_qa.get('solvent_property_acceptance_blockers', []), ensure_ascii=False)}`
+{chr(10).join(property_delivery_lines)}
 
 {estimated_panel_fitting_sentence}
 
@@ -367,10 +432,10 @@ The legacy workbook is retained for cross-checking and was not overwritten. Pred
 
 - Bayesian/PPC-approved curves represented in the audit: {bayesian_approved}
 - Bayesian rows still pending or incomplete: {bayesian_pending}
-- Hashed curve/QC/PPC source figures linked in this run: {len(source_figures)}
+- Named PPC reviews complete: {target_qa.get('n_named_ppc_review_complete', bayesian_approved)}/{n_records}
 - Target QA status: `{target_qa.get('status', 'unavailable')}`
 
-Potential-dependent records use the low-potential/low-current branch in Sensitivity A. They are never selected by taking the numerically smaller branch. Fixed-current targets are excluded outside observed current support.
+Potential-dependent records use the model-coordinate low-potential branch. They are never selected by taking the numerically smaller branch. The exact-2 mA target is retained only as a diagnostic audit and is excluded from ML.
 
 ## Primary paired comparison
 
@@ -407,7 +472,7 @@ Amended-protocol surface-tension sensitivity after excluding every record mapped
 
 ## Target uncertainty and temporal sensitivity
 
-- Synchronized fixed-current functional target draws scored: {int(target_draw_summary['n_target_draws'].max()) if 'n_target_draws' in target_draw_summary and len(target_draw_summary) else 0}. This is score-level target uncertainty; models are not retrained for each draw.
+- Synchronized posterior low-potential slope draws scored: {int(target_draw_summary['n_target_draws'].max()) if 'n_target_draws' in target_draw_summary and len(target_draw_summary) else 0}. This is score-level target uncertainty; models are not retrained for each draw.
 - 2024+ historical backtest rows: {int(temporal_metrics['n_test'].max()) if 'n_test' in temporal_metrics and len(temporal_metrics) else 0}. This is explicitly not an untouched or prospective test.
 
 ## Interpretation boundary
@@ -429,13 +494,12 @@ proxies. That output is not a marginal effect, a mechanism, or a causal ranking.
 
 ## Remaining blockers
 
-- iR protocol/resistance fields require the separately curated data version.
+{ir_blocker_line}
 - Corresponding-author/affiliation candidates do not become `lab_group_id` without verification.
-- Existing full NUTS coverage and named PPC review must be audited curve by curve; bootstrap intervals remain a sensitivity analysis rather than a substitute for that review.
 - The 2024+ analysis is historical backtesting. Only literature added after the 2026-07-16 freeze can be called prospective validation.
 - The Smith 1998 numerical table or author data are still needed to replace the two C-tier methanol/water figure reconstructions and consider an A/B upgrade; no graph-derived value is promoted to A/B.
 - Local primary PDFs for Petong 2000 and Uosaki 1997 are still needed to close the 10 eligible measurement-row SHA256 gaps. Until then the 66-cell dielectric table remains an auditable traceable layer, but the strict four-property ML panel is excluded.
-{('- The artifact-tool spreadsheet runtime is unavailable in this environment, so CSV/JSON workbook inputs and the workbook builder are complete but XLSX export/render remains blocked.' if property_workbook_status.get('status') != 'generated_and_rendered' else '')}
+{('- The artifact-tool spreadsheet runtime is unavailable in this environment, so CSV/JSON workbook inputs and the workbook builder are complete but XLSX export/render remains blocked.' if property_workbook_status and property_workbook_status.get('status') != 'generated_and_rendered' else '')}
 """
     report_path = report_dir / "study_report.md"
     report_path.write_text(report, encoding="utf-8")
@@ -471,23 +535,22 @@ proxies. That output is not a marginal effect, a mechanism, or a causal ranking.
 - Connected-group bootstrap table available: {'yes' if not delta.empty else 'no'}
 - Publication figures generated: {generated}; interpretation-gated: {gated}
 - Interpretation audit available: {'yes' if not interpretation_manifest.empty else 'no'}; fully stable blocks: {int(interpretation_stability['overall_stability_pass'].astype(str).str.lower().isin({'true', '1', 'yes'}).sum()) if 'overall_stability_pass' in interpretation_stability else 0}
-- Property measurement/source registry validated: {'yes' if property_proxy_qa.get('measurement_source_foreign_keys_valid') else 'no'}
-- Core source-backed A/B cells: {property_proxy_qa.get('core_A_or_B_values', 0)}/{property_proxy_qa.get('core_A_or_B_expected', 291)}
-- Strict dielectric cells: {property_proxy_qa.get('dielectric_strict_source_backed_values', 0)}/{n_records}
-- Fully hash-frozen strict dielectric cells: {property_proxy_qa.get('fully_hash_frozen_strict_values_by_property', {}).get('dielectric_constant', 0)}/{n_records}
-- Best-available numeric cells: {property_proxy_qa.get('best_available_record_property_values', 0)}/{property_proxy_qa.get('best_available_expected', 388)}
-- Property proxies ready for model input: {property_proxy_qa.get('record_property_values_ready', 0)}
+- Property QA status: `{property_proxy_qa.get('status', 'unavailable')}`
+- Records with all three core property proxies: {property_proxy_qa.get('records_with_all_three_core_proxies', 0)}/{n_records}
+- Strict best-available dielectric records: {property_proxy_qa.get('best_available_dielectric_strict_records', 0)}/{n_records}
+- Explicitly estimated dielectric records: {property_proxy_qa.get('best_available_dielectric_estimated_records', 0)}/{n_records}
+- Records with all four best-available property values: {property_proxy_qa.get('records_with_all_four_best_available_values', 0)}/{n_records}
+- Property proxy claim boundary: {property_proxy_qa.get('claim_boundary', 'unavailable')}
 - Property panel status: `{json.dumps(property_panel_status, ensure_ascii=False, sort_keys=True)}`
 - IPA estimated-panel gate: `{property_proxy_qa.get('estimated_panel_model_use_status', 'unavailable')}`
-- Review workbook status: `{property_workbook_status.get('status', 'not_attempted')}`
-- Full solvent-property deliverable acceptance: `{curation_qa.get('solvent_property_full_acceptance_passed', False)}`
+- Compact property QA summary bound to this run: {'yes' if bool(property_proxy_qa) else 'no'}
 
 ## Required caveats
 
 - Literature association is not causal evidence.
 - Unknown iR status prevents describing slopes as intrinsic or iR-free.
 - Unverified laboratory metadata limits the strength of cross-laboratory transfer claims.
-- Bayesian coverage/PPC review and bootstrap sensitivity must be reported separately.
+- Bayesian/PPC approval and connected-group bootstrap uncertainty are reported separately.
 - A documented candidate value is not automatically a 298.15 K model-ready proxy; source composition, definition, hash, and temperature gates remain explicit.
 """
     validation_path = report_dir / "validation_report.md"
