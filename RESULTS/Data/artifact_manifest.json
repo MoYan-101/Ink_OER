@@ -1,0 +1,21 @@
+{
+  "created_at_utc": "2026-07-23T05:24:22+00:00",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "4d9b8dc2f5db2a84eb830bb344fbd88f394c2896019a92e5e56bf86d9ab9082f",
+      "size_bytes": 417
+    },
+    {
+      "path": "ml_dataset_context_plus_ink.csv",
+      "sha256": "7b06f9987d57a077cf02c7635656daa7eb82f5a61d0f86b3a3ec03d248aef450",
+      "size_bytes": 27465
+    },
+    {
+      "path": "ml_dataset_context_plus_property_proxy_4p_estimated.csv",
+      "sha256": "a6bc4a95be71f5a57a7c5145e6970478cadca77a304c28f8426911a735f37bde",
+      "size_bytes": 30543
+    }
+  ],
+  "target_name": "b_bayesian_local_line_mV_dec"
+}

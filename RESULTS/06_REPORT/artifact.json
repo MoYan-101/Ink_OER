@@ -1,0 +1,329 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "PRESTO_policy_v2_complete：最终模型与逐特征解释",
+    "description": "97-record posterior-soft PRESTO policy-v2 的数据、workflow、性能、逐特征 permutation reliance、ALE 与限制。",
+    "generatedAt": "2026-07-30T23:59:00+09:00",
+    "sources": [
+      {
+        "id": "source_target",
+        "label": "Active Bayesian local-line target",
+        "path": "RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv",
+        "query": {
+          "id": "target-summary-20260730",
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_csv_auto('RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv')",
+          "description": "97 条 formally approved Bayesian target summaries。",
+          "executed_at": "2026-07-30T23:59:00+09:00",
+          "tables_used": ["RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv"],
+          "filters": ["active target only", "all 97 records"]
+        }
+      },
+      {
+        "id": "source_probability",
+        "label": "PRESTO probability-engine OOF metrics",
+        "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv",
+        "query": {
+          "id": "probability-metrics-20260730",
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv') WHERE evaluation_model = 'presto_high_gate_direct_gower_conditional'",
+          "description": "10 x 5 connected-group OOF probability metrics。",
+          "executed_at": "2026-07-30T23:59:00+09:00",
+          "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv"],
+          "filters": ["evaluation_model: presto_high_gate_direct_gower_conditional"]
+        }
+      },
+      {
+        "id": "source_policy",
+        "label": "PRESTO policy-v2 OOF metrics",
+        "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv",
+        "query": {
+          "id": "policy-metrics-20260730",
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv') WHERE decision_policy = 'presto_policy_only_soft_f05_mean_margin_v2'",
+          "description": "用户选定 policy-v2 的 record-aggregated operating metrics。",
+          "executed_at": "2026-07-30T23:59:00+09:00",
+          "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"],
+          "filters": ["decision_policy: presto_policy_only_soft_f05_mean_margin_v2"]
+        }
+      },
+      {
+        "id": "source_features",
+        "label": "Individual feature reliance summary",
+        "path": "RESULTS/05_Feature_importance/feature_importance_summary.csv",
+        "query": {
+          "id": "individual-features-20260730",
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_csv_auto('RESULTS/05_Feature_importance/feature_importance_summary.csv') ORDER BY probability_rank",
+          "description": "九个 actual logical inputs 的逐项 probability 与 policy reliance。",
+          "executed_at": "2026-07-30T23:59:00+09:00",
+          "tables_used": ["RESULTS/05_Feature_importance/feature_importance_summary.csv"],
+          "filters": ["individual logical features only", "no grouped importance"]
+        }
+      },
+      {
+        "id": "source_workflow",
+        "label": "Synchronized end-to-end workflow",
+        "path": "Slides/Workflow_0721.md"
+      }
+    ],
+    "cards": [
+      {
+        "id": "card_records",
+        "dataset": "headline_metrics",
+        "source": {
+          "label": "Final-model input records",
+          "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/inputs/records.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT COUNT(*) AS value FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/inputs/records.csv')",
+            "description": "Count final-model records.",
+            "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/inputs/records.csv"],
+            "filters": [],
+            "metric_definitions": ["Records = count of rows in the immutable final-model record snapshot."]
+          }
+        },
+        "filter": {"metric_id": "records"},
+        "description": "固定 registry 中的 ML samples；posterior draws 不扩展成 pseudo-records。",
+        "metrics": [{"label": "Records", "field": "value", "format": "number"}]
+      },
+      {
+        "id": "card_target_median",
+        "dataset": "headline_metrics",
+        "source": {
+          "label": "Active Bayesian local-line target",
+          "path": "RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT median(posterior_target_median_mV_dec) AS value FROM read_csv_auto('RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv')",
+            "description": "Median across 97 posterior target medians.",
+            "tables_used": ["RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv"],
+            "filters": ["active target table"],
+            "metric_definitions": ["Target median = median(posterior_target_median_mV_dec)."]
+          }
+        },
+        "filter": {"metric_id": "target_median"},
+        "description": "97 条 apparent Bayesian local-line posterior medians 的中位数。",
+        "metrics": [{"label": "Target median (mV dec⁻¹)", "field": "value", "format": "number"}]
+      },
+      {
+        "id": "card_policy_accuracy",
+        "dataset": "headline_metrics",
+        "source": {
+          "label": "PRESTO policy-v2 OOF metrics",
+          "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT modal_accuracy AS value FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv') WHERE decision_policy = 'presto_policy_only_soft_f05_mean_margin_v2'",
+            "description": "Selected policy modal accuracy.",
+            "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"],
+            "filters": ["decision_policy = presto_policy_only_soft_f05_mean_margin_v2"],
+            "metric_definitions": ["Modal accuracy uses posterior-argmax labels descriptively."]
+          }
+        },
+        "filter": {"metric_id": "policy_accuracy"},
+        "description": "All-record posterior-modal policy accuracy。",
+        "metrics": [{"label": "Policy accuracy", "field": "value", "format": "percent"}]
+      },
+      {
+        "id": "card_policy_fpr",
+        "dataset": "headline_metrics",
+        "source": {
+          "label": "PRESTO policy-v2 OOF metrics",
+          "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT modal_high_false_positive_rate AS value FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv') WHERE decision_policy = 'presto_policy_only_soft_f05_mean_margin_v2'",
+            "description": "Selected policy high-alert false-positive rate.",
+            "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"],
+            "filters": ["decision_policy = presto_policy_only_soft_f05_mean_margin_v2"],
+            "metric_definitions": ["High-alert FPR = modal false positives / modal non-high records."]
+          }
+        },
+        "filter": {"metric_id": "policy_fpr"},
+        "description": "High-off modal false-positive rate；6/97 records 被 alert。",
+        "metrics": [{"label": "High-alert FPR", "field": "value", "format": "percent"}]
+      }
+    ],
+    "charts": [
+      {
+        "id": "chart_probability_reliance",
+        "title": "逐特征 full-probability reliance",
+        "subtitle": "Delta soft log loss（permuted - baseline）；全部 95% CI 跨 0，柱长只表示描述性点估计。",
+        "type": "bar",
+        "dataset": "probability_reliance",
+        "source": {
+          "label": "Individual feature reliance summary",
+          "path": "RESULTS/05_Feature_importance/feature_importance_summary.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT probability_rank AS rank, display_name AS feature, probability_delta_soft_log_loss AS delta, '[' || probability_ci95_low || ', ' || probability_ci95_high || ']' AS ci, CASE WHEN probability_interval_excludes_zero THEN 'excludes zero' ELSE 'crosses zero' END AS status, branch FROM read_csv_auto('RESULTS/05_Feature_importance/feature_importance_summary.csv') ORDER BY probability_rank",
+            "description": "One row per logical model feature, sorted by full-probability reliance.",
+            "tables_used": ["RESULTS/05_Feature_importance/feature_importance_summary.csv"],
+            "filters": ["individual logical features only"],
+            "metric_definitions": ["Delta soft log loss = mean permuted loss minus unpermuted loss."]
+          }
+        },
+        "valueFormat": "number",
+        "encodings": {
+          "x": {"field": "feature", "type": "nominal", "label": "Feature"},
+          "y": {"field": "delta", "type": "quantitative", "label": "Delta soft log loss"},
+          "color": {"field": "branch", "type": "nominal", "label": "Model branch"},
+          "tooltip": [
+            {"field": "rank", "type": "quantitative", "label": "Rank"},
+            {"field": "ci", "type": "nominal", "label": "95% CI"},
+            {"field": "status", "type": "nominal", "label": "Interval status"}
+          ]
+        }
+      }
+    ],
+    "tables": [
+      {
+        "id": "table_model_metrics",
+        "title": "Final-model OOF metrics",
+        "subtitle": "Probability quality and thresholded policy quality are different layers。",
+        "dataset": "model_metrics",
+        "source": {
+          "label": "Final probability and policy OOF metrics",
+          "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT 'Probability engine' AS layer, 'Soft log loss' AS metric, soft_log_loss AS value, 'Full-coverage probability quality' AS role FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv') WHERE evaluation_model = 'presto_high_gate_direct_gower_conditional' UNION ALL SELECT 'Policy-v2', 'Modal accuracy', modal_accuracy, 'Selected operating point' FROM read_csv_auto('RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv') WHERE decision_policy = 'presto_policy_only_soft_f05_mean_margin_v2'",
+            "description": "Headline metrics from the inherited probability layer and selected policy layer; the rendered snapshot includes the full audited metric list.",
+            "tables_used": ["RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv", "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"],
+            "filters": ["active probability engine", "active policy-v2"],
+            "metric_definitions": ["Probability metrics score three-class OOF probabilities; policy metrics score thresholded record decisions."]
+          }
+        },
+        "columns": [
+          {"field": "layer", "label": "Layer", "type": "text"},
+          {"field": "metric", "label": "Metric", "type": "text"},
+          {"field": "value", "label": "Value", "format": "number"},
+          {"field": "role", "label": "Interpretation", "type": "text"}
+        ]
+      },
+      {
+        "id": "table_feature_reliance",
+        "title": "九个 feature 的两个独立排序",
+        "subtitle": "Probability reliance 是主排序；policy reliance 仅针对 post-hoc high-alert action。",
+        "dataset": "feature_reliance",
+        "source": {
+          "label": "Individual feature reliance summary",
+          "path": "RESULTS/05_Feature_importance/feature_importance_summary.csv",
+          "query": {
+            "engine": "duckdb",
+            "language": "sql",
+            "sql": "SELECT probability_rank, display_name AS feature, probability_delta_soft_log_loss AS probability_delta, '[' || probability_ci95_low || ', ' || probability_ci95_high || ']' AS probability_ci, policy_rank, policy_delta_soft_f0_5 AS policy_delta, CASE WHEN policy_status = 'structurally_not_used_by_high_gate' THEN policy_status ELSE '[' || policy_ci95_low || ', ' || policy_ci95_high || ']' END AS policy_ci, branch FROM read_csv_auto('RESULTS/05_Feature_importance/feature_importance_summary.csv') ORDER BY probability_rank",
+            "description": "Two separate rankings for all nine logical model inputs.",
+            "tables_used": ["RESULTS/05_Feature_importance/feature_importance_summary.csv"],
+            "filters": ["no grouped features", "no panel-selection frequency"],
+            "metric_definitions": ["Probability delta = permuted minus baseline soft log loss.", "Policy delta = baseline minus permuted posterior-soft F0.5."]
+          }
+        },
+        "defaultSort": {"field": "probability_rank", "direction": "asc"},
+        "columns": [
+          {"field": "probability_rank", "label": "Prob. rank", "format": "number"},
+          {"field": "feature", "label": "Feature", "type": "text"},
+          {"field": "probability_delta", "label": "Delta log loss", "format": "number"},
+          {"field": "probability_ci", "label": "Prob. 95% CI", "type": "text"},
+          {"field": "policy_rank", "label": "Policy rank", "format": "number"},
+          {"field": "policy_delta", "label": "Delta soft F0.5", "format": "number"},
+          {"field": "policy_ci", "label": "Policy 95% CI / status", "type": "text"},
+          {"field": "branch", "label": "Branch", "type": "text"}
+        ]
+      }
+    ],
+    "blocks": [
+      {"id": "title", "type": "markdown", "body": "# PRESTO_policy_v2_complete：最终模型与逐特征解释"},
+      {"id": "summary", "type": "markdown", "body": "## Technical summary\n\n项目已收敛到一个 active operational workflow：PRESTO high/off gate、direct-Gower low/120 conditional probability engine，以及 policy-v2 high-alert action rule。97 条记录按 80 个 connected groups 做 10 x 5 outer CV；所有 preprocessing 和 threshold selection 留在 training folds。policy-v2 的 modal accuracy 为 74.23%，但它是在同一 closed dataset 上查看结果后全局选择的 post-hoc policy，没有独立确认。"},
+      {"id": "headline", "type": "metric-strip", "cardIds": ["card_records", "card_target_median", "card_policy_accuracy", "card_policy_fpr"]},
+      {"id": "scope", "type": "markdown", "sourceId": "source_workflow", "body": "## Scope、data 与 target\n\nRaw sources 是 `Data/Data_0718.xlsx`、`Data/Data for refitting/Tafel_fitting_0703.xlsx` 和 solvent-property registries。唯一 active processed snapshot 是 corrected two-state-iR canonical 97；formal target 是 lowest-potential supported Bayesian local-line apparent slope。95 条记录用 strict progression，Records 23 和 74 用同一 estimand 的 calibrated PAVA fallback。全部 97 个 PPC 已由 named human reviewer 批准。"},
+      {"id": "method", "type": "markdown", "sourceId": "source_probability", "body": "## Methodology 与 model specification\n\n三类 posterior-soft response 是 low/60-side、120-side、high-off，边界为 84.8528 与 144 mV dec⁻¹。High branch 使用七项 context 加 fold-local solvent-polarity PCA coordinate、Gower novelty 和 PRESTO-inspired continuation-ratio gate；non-high conditional branch 使用七项 context 加 ionomer/solvent ratio 的 multiscale soft Gower。Policy-v2 不重拟合概率，只在 grouped inner OOF 中选择 F0.5 penalty/threshold，并用 10-repeat mean margin 决定 high alert。"},
+      {"id": "metrics_table", "type": "table", "tableId": "table_model_metrics"},
+      {"id": "importance", "type": "markdown", "sourceId": "source_features", "body": "## Individual feature importance\n\n主方法是 stage-aware untouched-outer-test permutation reliance：一次只置换一个 logical input，保持 outer training、fold-local preprocessing、fit、penalty 和 threshold 不变。它比 panel-selection frequency 更直接回答最终 pipeline 对单项输入的预测依赖。九项 probability-reliance CI 全部跨 0，因此点估计排序不能被写成稳定 winner。"},
+      {"id": "importance_chart", "type": "chart", "chartId": "chart_probability_reliance"},
+      {"id": "importance_chart_note", "type": "markdown", "body": "Rotation rate 的 full-probability point estimate 排第一；solvent polarity 排第四。对 high-alert policy 这一不同 estimand，polarity 排第一，delta soft F0.5 为 0.400470，conditional 95% CI [0.106120, 0.663195]。这说明选定 policy 对 polarity input 有条件性依赖，不等于 ink formulation 整体已被物理验证。"},
+      {"id": "feature_table", "type": "table", "tableId": "table_feature_reliance"},
+      {"id": "ale", "type": "markdown", "body": "## ALE 与 SHAP 决策\n\nCross-fitted ALE 仅用于 polarity 与 ionomer ratio 的 supported response shape，不作为 ranking。未采用 SHAP 作为主结果：fold-specific PRESTO/Gower/threshold hybrid 没有唯一自然的 TreeSHAP 或 linear-SHAP explainer；KernelSHAP 需要任意 background，且在 97 条相关 chemical records 中容易生成 off-support coalitions。"},
+      {"id": "limitations", "type": "markdown", "body": "## Limitations、uncertainty 与 robustness\n\n所有 formulation descriptors 在 connected group 内都没有 variation，因而 feature reliance 是 between-group prediction，不是 controlled formulation effect。Polarity singleton block 在 high branch 获得 0.5 Gower weight，而七项 context 合计 0.5，所以其高 policy reliance 部分来自冻结 architecture。最终 policy 是 global post-selection；bootstrap intervals 不校正这一选择，也没有 independent confirmation。不能作 causal、mechanistic 或 external-validation claim。"},
+      {"id": "next", "type": "markdown", "body": "## Recommended next steps\n\n1. 对当前 closed dataset 停止继续搜索替代模型；active result 保持 PRESTO_policy_v2_complete。\n2. 对外同时报告 probability ranking 与 policy ranking，不合成总分。\n3. 任何后续独立数据只用于真正 external confirmation，不回写冻结 OOF。\n\n## Further questions\n\n- Polarity 的 high-alert dependence 在独立 connected groups 中是否保持？\n- 如果改变 singleton/context block 权重，polarity reliance 是否稳定？\n- 在不改变最终模型定义的前提下，ALE 的 supported response shape 是否足够稳定用于 qualitative discussion？"}
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-07-30T23:59:00+09:00",
+    "status": "ready",
+    "datasets": {
+      "headline_metrics": [
+        {"metric_id": "records", "value": 97},
+        {"metric_id": "target_median", "value": 66.535854},
+        {"metric_id": "policy_accuracy", "value": 0.7422680412},
+        {"metric_id": "policy_fpr", "value": 0.0224719101}
+      ],
+      "model_metrics": [
+        {"layer": "Probability engine", "metric": "Soft log loss", "value": 0.8194510191, "role": "Full-coverage probability quality"},
+        {"layer": "Probability engine", "metric": "Multiclass Brier", "value": 0.2724664284, "role": "Full-coverage probability quality"},
+        {"layer": "Probability engine", "metric": "Modal accuracy", "value": 0.7113402062, "role": "Descriptive hard decision"},
+        {"layer": "Probability engine", "metric": "Posterior-expected accuracy", "value": 0.6726108247, "role": "Uncertainty-aware descriptive decision"},
+        {"layer": "Policy-v2", "metric": "Modal accuracy", "value": 0.7422680412, "role": "Selected operating point"},
+        {"layer": "Policy-v2", "metric": "Balanced accuracy", "value": 0.5777083333, "role": "Selected operating point"},
+        {"layer": "Policy-v2", "metric": "Macro F1", "value": 0.6025132275, "role": "Selected operating point"},
+        {"layer": "Policy-v2", "metric": "Posterior-expected accuracy", "value": 0.7061288660, "role": "Uncertainty-aware operating point"},
+        {"layer": "Policy-v2", "metric": "High recall", "value": 0.5000000000, "role": "6 high alerts"},
+        {"layer": "Policy-v2", "metric": "High precision", "value": 0.6666666667, "role": "6 high alerts"},
+        {"layer": "Policy-v2", "metric": "High FPR", "value": 0.0224719101, "role": "6 high alerts"}
+      ],
+      "probability_reliance": [
+        {"rank": 1, "feature": "Rotation rate", "delta": 0.024832, "ci": "[-0.011295, 0.056234]", "status": "crosses zero", "branch": "both"},
+        {"rank": 2, "feature": "Catalyst family", "delta": 0.013147, "ci": "[-0.011272, 0.035422]", "status": "crosses zero", "branch": "both"},
+        {"rank": 3, "feature": "iR compensation", "delta": 0.011899, "ci": "[-0.016727, 0.034967]", "status": "crosses zero", "branch": "both"},
+        {"rank": 4, "feature": "Solvent polarity", "delta": 0.008805, "ci": "[-0.012196, 0.033462]", "status": "crosses zero", "branch": "high only"},
+        {"rank": 5, "feature": "Electrolyte scope", "delta": 0.008726, "ci": "[-0.005100, 0.026718]", "status": "crosses zero", "branch": "both"},
+        {"rank": 6, "feature": "Electrolyte molarity", "delta": 0.001623, "ci": "[-0.014677, 0.016220]", "status": "crosses zero", "branch": "both"},
+        {"rank": 7, "feature": "Catalyst loading", "delta": 0.001295, "ci": "[-0.006981, 0.010325]", "status": "crosses zero", "branch": "both"},
+        {"rank": 8, "feature": "Ionomer / solvent", "delta": -0.003890, "ci": "[-0.020126, 0.011342]", "status": "crosses zero", "branch": "conditional only"},
+        {"rank": 9, "feature": "Scan rate", "delta": -0.003993, "ci": "[-0.011658, 0.002751]", "status": "crosses zero", "branch": "both"}
+      ],
+      "feature_reliance": [
+        {"probability_rank": 1, "feature": "Rotation rate", "probability_delta": 0.024832, "probability_ci": "[-0.011295, 0.056234]", "policy_rank": 5, "policy_delta": 0.204371, "policy_ci": "touches 0; high 0.493977", "branch": "both"},
+        {"probability_rank": 2, "feature": "Catalyst family", "probability_delta": 0.013147, "probability_ci": "[-0.011272, 0.035422]", "policy_rank": 3, "policy_delta": 0.249706, "policy_ci": "[0.029356, 0.539394]", "branch": "both"},
+        {"probability_rank": 3, "feature": "iR compensation", "probability_delta": 0.011899, "probability_ci": "[-0.016727, 0.034967]", "policy_rank": 4, "policy_delta": 0.239944, "policy_ci": "[0.000567, 0.557160]", "branch": "both"},
+        {"probability_rank": 4, "feature": "Solvent polarity", "probability_delta": 0.008805, "probability_ci": "[-0.012196, 0.033462]", "policy_rank": 1, "policy_delta": 0.400470, "policy_ci": "[0.106120, 0.663195]", "branch": "high only"},
+        {"probability_rank": 5, "feature": "Electrolyte scope", "probability_delta": 0.008726, "probability_ci": "[-0.005100, 0.026718]", "policy_rank": 2, "policy_delta": 0.361150, "policy_ci": "[0.014861, 0.739494]", "branch": "both"},
+        {"probability_rank": 6, "feature": "Electrolyte molarity", "probability_delta": 0.001623, "probability_ci": "[-0.014677, 0.016220]", "policy_rank": 8, "policy_delta": 0.034113, "policy_ci": "[-0.187808, 0.267991]", "branch": "both"},
+        {"probability_rank": 7, "feature": "Catalyst loading", "probability_delta": 0.001295, "probability_ci": "[-0.006981, 0.010325]", "policy_rank": 7, "policy_delta": 0.075315, "policy_ci": "touches 0; high 0.241525", "branch": "both"},
+        {"probability_rank": 8, "feature": "Ionomer / solvent", "probability_delta": -0.003890, "probability_ci": "[-0.020126, 0.011342]", "policy_rank": 9, "policy_delta": 0.000000, "policy_ci": "structurally not in high gate", "branch": "conditional only"},
+        {"probability_rank": 9, "feature": "Scan rate", "probability_delta": -0.003993, "probability_ci": "[-0.011658, 0.002751]", "policy_rank": 6, "policy_delta": 0.127219, "policy_ci": "[0.002355, 0.227270]", "branch": "both"}
+      ]
+    }
+  },
+  "sources": [
+    {"id": "source_target", "label": "Active Bayesian local-line target", "path": "RESULTS/03_TARGET_COMPARISON/bayesian_local_line_target.csv"},
+    {"id": "source_probability", "label": "PRESTO probability-engine OOF metrics", "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/aggregate_metrics.csv"},
+    {"id": "source_policy", "label": "PRESTO policy-v2 OOF metrics", "path": "RESULTS/04_MODEL/PRESTO_policy_v2_complete/policy_v2/analyses/policy_aggregate_metrics.csv"},
+    {"id": "source_features", "label": "Individual feature reliance summary", "path": "RESULTS/05_Feature_importance/feature_importance_summary.csv"},
+    {"id": "source_workflow", "label": "Synchronized end-to-end workflow", "path": "Slides/Workflow_0721.md"}
+  ],
+  "package_info": {
+    "artifact_role": "final_active_model_technical_report",
+    "analysis_date": "2026-07-30",
+    "population": "97 records / 80 connected groups",
+    "active_model": "PRESTO_policy_v2_complete",
+    "independent_confirmation": false,
+    "scientifically_releasable_under_frozen_contract": false,
+    "causal_claim_allowed": false,
+    "mechanistic_claim_allowed": false
+  }
+}

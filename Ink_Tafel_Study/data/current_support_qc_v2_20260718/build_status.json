@@ -1,0 +1,24 @@
+{
+  "created_at_utc": "2026-07-18T08:00:39.449731+00:00",
+  "support_schema_version": "current-support-from-refit-v2",
+  "source_refit_run": "/Users/yan/Desktop/AI4S/Ink_formulation/KNN_Tafel/Tafel_refitting/outputs/20260718_162747",
+  "inputs_sha256": {
+    "fit_summary": "af0976b6bfdd1f929f24dbf784c235a3b162ae8a1739b738cd0f9e081218c68c",
+    "sample_candidates": "cfcfe8d7a307cf7a3a8e8b8a537358646d955b45fa9fbadda9643216167ceb10",
+    "binned_points": "6d48c2da7801360c72770a0c2dd100f39300814ceb8ae2d11465ca7feba780e6",
+    "curve_manifest": "0019f76a7d64396383974b5b4e7d2b23c44e0627e5c3d25cab7a864ff50f3f8f",
+    "legacy_grid_summary": "40fea6863424778fdb3755aacc25a3065faae439323e338d907e09d5ed6a206b"
+  },
+  "outputs_sha256": {
+    "sample_inclusion_manifest": "d71a7c1b62fab7b30cd1014646c1bcaa910ec2eebed2921bb18362b33da128d5",
+    "legacy_grid_summary_copy": "40fea6863424778fdb3755aacc25a3065faae439323e338d907e09d5ed6a206b"
+  },
+  "rows": 98,
+  "included_primary": 85,
+  "cohort_counts": {
+    "reliable_single_regime": 62,
+    "potential_dependent": 27,
+    "target_model_not_supported": 7,
+    "variant_resolution_required": 2
+  }
+}

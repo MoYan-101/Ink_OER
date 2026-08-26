@@ -1,5 +1,6 @@
 # Python/runtime artifacts
 __pycache__/
+**/__pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
@@ -10,15 +11,18 @@ __pycache__/
 venv/
 env/
 
-# Generated model outputs and archived runs
+# Rebuildable workflow artifacts and local snapshots
 outputs/
 backups/
+/archive/
 Data_preprocessing/outputs/
+KNN_refit_58/outputs/
+KNN_refit_58/refit_runs/
 
-# Local source data variant not included in the public repository
-Data/Data_ink_0523.csv
-
-# Manuscript and generated documentation/results
+# Local source/reference material excluded from the public repository
+Data/Data for refitting/
+Data/ink_properties.xlsx
+Literature/
 Methods/
 *.pdf
 *.docx
@@ -26,10 +30,21 @@ final_training_dataset_and_features.md
 
 # Local/editor/OS files
 .DS_Store
+**/.DS_Store
 Thumbs.db
 .idea/
 .vscode/
 
-# Local env secrets. The tracked runtime config is config/knn_tafel.env.
+# Local env secrets. The tracked runtime config is Ink_Tafel_Study/config/study.yaml.
 .env
 .env.*
+
+# Transfer archives
+*.zip
+
+# Local build workspaces
+.tmp_*/
+
+# Ink formulation–Tafel study v2 generated runs
+Ink_Tafel_Study/outputs/
+Ink_Tafel_Study/.pytest_cache/
